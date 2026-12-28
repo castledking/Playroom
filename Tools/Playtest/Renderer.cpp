@@ -1,12 +1,21 @@
 #include "Renderer.h"
 #include "Shaders.h"
 #include "ItemIcon.h"
+#if defined(_WIN32)
+#include "WinOpenGL.h"
+#elif defined(__APPLE__)
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl3.h>
+#else
 #define GL_GLEXT_PROTOTYPES
 #include <SDL_opengl.h>
+#endif
 #include <SDL_ttf.h>
+#include <algorithm>
 #include <array>
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 
 namespace {
@@ -179,6 +188,32 @@ struct Label {
     GLuint texture;
     int w, h;
 };
+TTF_Font* openFace(int size, bool bold) {
+#if defined(_WIN32)
+    const char* windows = SDL_getenv("WINDIR");
+    const std::string dir = std::string(windows ? windows : "C:/Windows") + "/Fonts/";
+    const std::string paths[] = {dir + (bold ? "segoeuib.ttf" : "segoeui.ttf"),
+                                 dir + (bold ? "arialbd.ttf" : "arial.ttf"), dir + "segoeui.ttf"};
+#elif defined(__APPLE__)
+    const std::string paths[] = {bold ? "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+                                      : "/System/Library/Fonts/Supplemental/Arial.ttf",
+                                 "/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/HelveticaNeue.ttc"};
+#else
+    const std::string paths[] = {"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+                                 "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+                                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                                 "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"};
+#endif
+    for (const auto& path : paths) {
+        if (auto* font = TTF_OpenFont(path.c_str(), size)) {
+            if (bold) {
+                TTF_SetFontStyle(font, TTF_STYLE_BOLD);
+            }
+            return font;
+        }
+    }
+    throw std::runtime_error(std::string("Cannot open a system UI font: ") + TTF_GetError());
+}
 struct FontCache {
     std::map<std::pair<int, bool>, TTF_Font*> fonts;
     std::map<std::tuple<int, int, bool, std::string>, Label> labels;
@@ -191,21 +226,7 @@ struct FontCache {
     TTF_Font* face(int size, bool bold) {
         auto& font = fonts[{size, bold}];
         if (!font) {
-            for (auto path : {"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
-                              "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-                              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                              "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"}) {
-                font = TTF_OpenFont(path, size);
-                if (font) {
-                    break;
-                }
-            }
-            if (!font) {
-                throw std::runtime_error("Install Adwaita Sans, Liberation Sans or DejaVu Sans");
-            }
-            if (bold) {
-                TTF_SetFontStyle(font, TTF_STYLE_BOLD);
-            }
+            font = openFace(size, bold);
         }
         return font;
     }
@@ -456,8 +477,24 @@ struct Renderer::Impl {
     }
 };
 
-Renderer::Renderer(const Room& room) : impl(std::make_unique<Impl>(room)) {}
+Renderer::Renderer(const Room& room) {
+#if defined(_WIN32)
+    loadOpenGL();
+#endif
+    impl = std::make_unique<Impl>(room);
+}
 Renderer::~Renderer() = default;
+void Renderer::verifyFonts() {
+    // Run this check without a window or GL context on hosted builders.
+    for (bool bold : {false, true}) {
+        std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font(openFace(20, bold), TTF_CloseFont);
+        auto* label = TTF_RenderUTF8_Blended(font.get(), "Playroom", {255, 255, 255, 255});
+        if (!label) {
+            throw std::runtime_error(TTF_GetError());
+        }
+        SDL_FreeSurface(label);
+    }
+}
 void Renderer::draw(const Frame& frame, int width, int height) {
     impl->prepare(frame);
     impl->world(frame.camera, width, height);

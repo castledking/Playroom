@@ -6,6 +6,7 @@ class Renderer {
   public:
     explicit Renderer(const play::Room& room);
     ~Renderer();
+    static void verifyFonts();
     void draw(const play::Frame& frame, int width, int height);
 
   private:
