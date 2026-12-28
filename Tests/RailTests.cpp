@@ -292,13 +292,21 @@ void turnoutGap() {
         for (int i = 0; i < 7; ++i) {
             if (i == (right ? 3 : 4)) {
                 gap = next;
-                next.pos = next.world({half.length, 0, 0});
+                next.pos = gap.world(rails().at("half").ports[1].pos);
             }
             parts.push_back({i + 2, "curve", next});
-            next = {next.world(curve.ports[1].pos), next.yaw + curve.ports[1].yaw};
+            const Pose& placed = parts.back().pose;
+            next = {placed.world(curve.ports[1].pos), placed.yaw + curve.ports[1].yaw};
         }
         Graph graph;
         graph.build(parts);
+        if (graph.links().size() != 7) {
+            std::cerr << key << " turnout, expected 7 links before filling the gap, got " << graph.links().size() << '\n';
+            for (const Piece& p : parts) {
+                std::cerr << p.id << " at " << p.pose.pos.x << ", " << p.pose.pos.y << ", " << p.pose.pos.z
+                          << " yaw " << p.pose.yaw << '\n';
+            }
+        }
         EXPECT(graph.links().size() == 7);
         EXPECT(!graph.snap({9, "short", gap}, 0).valid);
         const auto fit = graph.snap({9, "half", {gap.pos + Vec3{1, -2, 0}, gap.yaw + 8}});
