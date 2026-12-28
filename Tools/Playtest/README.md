@@ -1,6 +1,10 @@
-# Linux playtest client
+# Desktop playtest client
 
 This optional development tool runs the project's C++ sandbox in a small SDL window. It shares the room geometry, placement, collision checks, input commands, rail network, simulation, HUD and layout codec with the Unreal module. It has its own OpenGL renderer and file adapter. A passing run leaves Unreal Build Tool, Enhanced Input bindings, Unreal materials and the SaveGame wrapper to verify separately.
+
+Windows and macOS [desktop previews](../../Packaging/README.md#github-actions) bundle Grand Tour. Their save folders are `%APPDATA%\Playroom\PlayroomPreview` and `~/Library/Application Support/Playroom/PlayroomPreview` respectively. Use **Esc** for the pause menu. To exercise the title screen, bundled tour, fonts, layout round trip and locomotive motion without a graphics context, run the installed executable with `--verify`.
+
+## Local Linux build
 
 From the project root, use a C++20 compiler, CMake 3.20 or newer, pkg-config, the SDL2 and SDL2_ttf development libraries, and OpenGL 3.3. Install Adwaita Sans, Liberation Sans or DejaVu Sans for the interface.
 

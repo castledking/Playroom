@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         default: Linux
-        options: [Linux, Windows, Mac, All]
+        options: [Linux, Windows, Mac, WindowsAndMac, All]
 
 permissions:
   contents: read
@@ -18,11 +18,14 @@ jobs:
     if: >-
       github.event.repository.private &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      contains(fromJSON('["Linux","Windows","Mac","All"]'), inputs.platform)
+      contains(fromJSON('["Linux","Windows","Mac","WindowsAndMac","All"]'), inputs.platform)
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ fromJSON(inputs.platform == 'All' && '["Linux","Windows","Mac"]' || format('["{0}"]', inputs.platform)) }}
+        platform: >-
+          ${{ fromJSON(inputs.platform == 'All' && '["Linux","Windows","Mac"]' ||
+                      inputs.platform == 'WindowsAndMac' && '["Windows","Mac"]' ||
+                      format('["{0}"]', inputs.platform)) }}
     name: Ship ${{ matrix.platform }}
     runs-on: [self-hosted, playroom-ue59, "${{ matrix.platform == 'Mac' && 'macOS' || matrix.platform }}"]
     timeout-minutes: 180

@@ -4,7 +4,9 @@
 
 ![Grand Tour R40 with trains on the upper and lower circuits](Docs/Screenshots/RailFitOverview.png)
 
-## Run the Linux release
+## Playing Playroom
+
+### Linux release
 
 Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/latest)** from the release assets. From the download directory, make it executable and launch it.
 
@@ -20,7 +22,11 @@ tar -xzf Playroom-Linux.tar.gz
 ./Playroom/Playroom.sh
 ```
 
-For native Windows and macOS builds, see the [packaging guide](Packaging/README.md). The [roadmap](Docs/Roadmap.md) records which platforms and configurations have been tested.
+### Windows and macOS previews
+
+Open [Desktop previews](https://github.com/castledking/Playroom/actions/workflows/preview.yml) and select a successful run for your platform. Sign in to GitHub to download the artifact. Extract both ZIPs and keep the entire folder together. Open **PlayroomPreview.exe** on Windows x64 or **PlayroomPreview.app** on macOS 13 or newer (Apple silicon and Intel).
+
+These previews use the same C++ sandbox, Grand Tour, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
 
 ### Start playing
 

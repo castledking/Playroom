@@ -62,10 +62,20 @@ To repackage a signed or relocated stage, use `--stage <directory>` and optional
 
 ## GitHub Actions
 
-The [Package Playroom workflow](../.github/workflows/distribute.yml) accepts only manual runs on the private repository's default branch. Pushes and pull requests do not start builds. The job uses read-only repository access and uploads workflow artifacts without creating a release.
+### Windows and Mac previews on GitHub-hosted runners
+
+In [Desktop previews](https://github.com/castledking/Playroom/actions/workflows/preview.yml), choose **Run workflow** on the default branch and select **Both**, **Windows** or **Mac**. The [workflow](../.github/workflows/preview.yml) runs manually with read-only repository access. It builds the [SDL client](../Tools/Playtest/README.md) with checksum-pinned SDL2 and SDL2_ttf sources and the bundled FreeType library. It neither requires Unreal nor modifies GitHub Releases.
+
+Each successful job uploads an artifact containing one ZIP and its SHA-256 checksum. Download and expand the outer ZIP first. The Windows package contains a standalone x64 executable. The Mac universal bundle targets macOS 13 or newer and includes arm64 and x86_64. Unzip into a writable directory, keeping the readme, license notices and all resources together. The Windows executable is unsigned. The Mac app is ad hoc signed and has no Apple notarization.
+
+CTest runs the shared sandbox tests and a headless title, fonts, Grand Tour, pause and resume check. Both jobs repeat the headless check on the unpacked game. The Mac job also checks the code signature and both CPU architectures. A runner without an OpenGL context can still run the headless tests. For manual testing, check the actual 3D view, input, saves and relaunch on a desktop with OpenGL 3.3 on Windows or 4.1 on Mac.
+
+### Unreal Shipping on dedicated runners
+
+The [Package Playroom workflow](../.github/workflows/distribute.yml) accepts only manual runs on the default branch of a **private** repository. It skips public checkouts, including the public Playroom repository. Pushes and pull requests do not start builds. The job uses read-only repository access and uploads workflow artifacts without creating a release.
 
 1. For each desired target, provide a trusted, up-to-date [self-hosted runner](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/use-in-a-workflow) with the local dependencies above. Use its standard `self-hosted` and OS label (`Linux`, `Windows` or `macOS`) and add `playroom-ue59`. Reserve this label for compatible machines. Set `UE_ROOT` in the runner service's environment and ensure its account can access Unreal and the required tools.
-2. On GitHub, open **Actions → Package Playroom → Run workflow**. Select the default branch and choose **Linux**, **Windows**, **Mac** or **All**. Choose **All** only when all three runners are available. See [GitHub's manual run guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+2. On GitHub, open **Actions → Package Playroom → Run workflow**. Select the default branch and choose **Linux**, **Windows**, **Mac**, **WindowsAndMac** or **All**. Choose **All** only when all three runners are available. See [GitHub's manual run guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 3. [Download the artifact](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts) named `Playroom-Linux`, `Playroom-Windows` or `Playroom-Mac` from the run summary. Unpack GitHub's outer ZIP first, then verify the inner package against its sidecar. On Linux, use `chmod +x Playroom-Linux.AppImage` after downloading.
 
 ## Before sharing

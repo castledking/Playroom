@@ -24,6 +24,8 @@ A `play::Sandbox` coordinates a single local session. The Unreal pawn owns the s
 
 Every placed or stored object has a stable integer ID and a catalogue key. The renderer borrows immutable shape recipes for the current frame. Furniture, toys and track beds use a common edit and selection path. Current rolling stock uses a motor or carriage archetype. New behaviours such as a road vehicle need a simulation adapter. No racing, AI, networking or possession code runs today.
 
+Unreal groups moving parts separately from stationary meshes. The group stays in place while individual instances move. For each moving group, `UPlayroomScene` submits this frame's transforms and the previous frame's transforms together. Temporal Super Resolution uses those positions to track pixels on each carriage, wheel and door. Every frame refreshes the history, including the first frame after a stop. Layout edits or a changed instance count reset history because the same array index may now refer to a different toy.
+
 The HUD uses a 900-unit reference height with at least 1,000 units across. Both renderers use the same logical bounds as the menu's pointer targets. Unreal measures the runtime typeface at the viewport's pixel size, fits each label within its bounds and draws at integral coordinates. The pawn releases pointer capture while menus are open. Only pointer movement or a click replaces a keyboard selection.
 
 Each tote card borrows a catalogue item. Its miniature uses the shape recipe and sampled track mesh, including the support piers on bridges. Renderers cache the transparent result by item key and size. A custom mesh override still needs a representative shape recipe for its miniature.

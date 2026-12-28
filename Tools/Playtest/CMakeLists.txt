@@ -28,7 +28,6 @@ elseif(APPLE)
     set(icon "${PROJECT_SOURCE_DIR}/Packaging/Preview/Playroom.icns")
     set_source_files_properties("${icon}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(playtest PRIVATE "${icon}")
-    target_compile_definitions(playtest PRIVATE GL_SILENCE_DEPRECATION)
     set_target_properties(playtest PROPERTIES MACOSX_BUNDLE TRUE
         MACOSX_BUNDLE_ICON_FILE Playroom.icns
         MACOSX_BUNDLE_BUNDLE_NAME "Playroom Preview"

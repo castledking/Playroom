@@ -1,0 +1,2 @@
+self-hosted-runner:
+  labels: [playroom-ue59]

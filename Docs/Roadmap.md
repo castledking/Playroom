@@ -1,5 +1,14 @@
 # Playroom roadmap
 
+## Since 0.1.0
+
+- Moving trains now supply per-instance motion to Unreal's temporal renderer. The world automation test checks that moving parts retain their last poses and that a repeated frame has zero velocity. Two fixed-camera captures in the Linux game confirmed the repeated outlines on the blue carriage, windows and wheels cleared up with TSR still enabled.
+- To repeat the comparison, copy `Examples/GrandTourR40.sav` into a temporary profile as `Saved/SaveGames/Playroom_3.sav`. Run the development game with `-UserDir=<absolute-profile-path> -PlayroomRailSurvey=3 -PlayroomMotionSurvey -UseFixedTimeStep -fps=60`. The survey writes `RailFitMoving.png` and `RailFitPassing.png` under that profile's `Saved/Screenshots` and exits.
+- Rebuilt the Linux Shipping packages. Verified their SHA-256 checksums and opened Grand Tour and saved a layout from the AppImage in a fresh profile.
+- The [universal Mac preview](https://github.com/castledking/Playroom/actions/runs/52409308542) passed 13 tests on macOS. The unpacked app passed the arm64 and x86_64 headless checks, ad hoc signature verification and a room render on the Apple silicon runner.
+- The [Windows x64 preview](https://github.com/castledking/Playroom/actions/runs/52410080201) passed 13 tests and an unpacked package check on Windows Server 2025. The Windows executable also completed the rendered walkthrough and restart under Wine with substitute test fonts. Interactive testing on a Windows desktop is still open.
+- Windows previews use ClangCL. In the [MSVC 19.52 run](https://github.com/castledking/Playroom/actions/runs/52409697908), the turnout test reported zero positions for seven successive curve pieces despite advancing their angles. Recheck that fixture before switching compilers. The exact cause is still open.
+
 ## Version 0.1.0
 
 The [play guide](../README.md#start-playing) covers starting a new room, playing Grand Tour and loading saved layouts. The [packaging guide](../Packaging/README.md) covers standalone builds. The room and toys use provisional geometry.
@@ -10,7 +19,7 @@ The Linux x86-64 Shipping build launched from the AppImage and from an extracted
 
 In a fresh profile the AppImage opened Play Grand Tour and saved slot 7. Cancelling an overwrite preserved the file byte for byte. Confirming the next overwrite produced an exact backup. After quitting, the tarball's **Continue** option restored slot 7. The pause menu also loaded that layout and returned to the title screen, where **New playroom** opened an empty building area.
 
-Native Windows and macOS packages still need builds and playtests on their respective hosts. The manual GitHub workflow has not been exercised on those platforms.
+The 0.1.0 Unreal release covers Linux. Full Unreal builds for Windows and macOS still require separate hosts with the engine and native SDKs.
 
 ### Development verification
 
