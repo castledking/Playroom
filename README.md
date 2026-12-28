@@ -24,7 +24,10 @@ tar -xzf Playroom-Linux.tar.gz
 
 ### Windows and macOS previews
 
-Open [Desktop previews](https://github.com/castledking/Playroom/actions/workflows/preview.yml) and select a successful run for your platform. Sign in to GitHub to download the artifact. Extract both ZIPs and keep the entire folder together. Open **PlayroomPreview.exe** on Windows x64 or **PlayroomPreview.app** on macOS 13 or newer (Apple silicon and Intel).
+Download [Desktop Preview 1](https://github.com/castledking/Playroom/releases/tag/desktop-preview-1) for your platform. Extract the entire ZIP and keep the folder together.
+
+- [Windows x64](https://github.com/castledking/Playroom/releases/download/desktop-preview-1/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
+- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/desktop-preview-1/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
 
 These previews use the same C++ sandbox, Grand Tour, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
 
