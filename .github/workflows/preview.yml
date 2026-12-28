@@ -73,8 +73,20 @@ jobs:
           ditto -x -k "$PACKAGE.zip" unpacked
           codesign --verify --strict --verbose "unpacked/$app"
           exe="unpacked/$app/Contents/MacOS/PlayroomPreview"
-          lipo -verify_arch x86_64 arm64 "$exe"
+          lipo "$exe" -verify_arch x86_64 arm64
           "$exe" --verify
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            arch -x86_64 "$exe" --verify
+          fi
+          # Some hosted VMs have no accelerated OpenGL pixel format.
+          if "$exe" --smoke "$RUNNER_TEMP/frame.ppm" 2>"$RUNNER_TEMP/render.log"; then
+            test -s "$RUNNER_TEMP/frame.ppm"
+            echo "Rendered the room with the packaged app."
+          else
+            cat "$RUNNER_TEMP/render.log"
+            grep -Eiq 'pixel format|context|display|video device' "$RUNNER_TEMP/render.log" || exit 1
+            echo "::notice::OpenGL unavailable on this runner. Only the headless checks ran."
+          fi
           shasum -a 256 "$PACKAGE.zip" > "$PACKAGE.zip.sha256"
 
       - name: Upload preview and SHA-256
