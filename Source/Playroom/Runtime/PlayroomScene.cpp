@@ -206,9 +206,18 @@ void UPlayroomScene::Present(const play::Frame& Frame)
     }
     for (const auto& Entry : Groups)
     {
-        if ((bEdited || (Entry.Key & MovingBit)) && !Batches.Contains(Entry.Key) && Entry.Value->GetInstanceCount())
+        if (!bEdited && !(Entry.Key & MovingBit))
         {
+            continue;
+        }
+        const auto* Batch = Batches.Find(Entry.Key);
+        if (Entry.Value->GetInstanceCount() && (!Batch || Batch->Num() != Entry.Value->GetInstanceCount()))
+        {
+            // UE 5.9 ClearInstances leaves the previous-transform array intact.
+            // Reset it before AddInstances seeds the new rows at zero velocity.
+            Entry.Value->SetHasPerInstancePrevTransforms(false);
             Entry.Value->ClearInstances();
+            PreviousMovingBatches.Remove(Entry.Key);
         }
     }
 
@@ -236,14 +245,27 @@ void UPlayroomScene::Present(const play::Frame& Frame)
             }
             Group->RegisterComponent();
         }
-        if (Group->GetInstanceCount() == Batch.Value.Num())
+        const bool bMoving = (Key & MovingBit) != 0;
+        if (!Group->GetInstanceCount())
         {
-            Group->BatchUpdateInstancesTransforms(0, Batch.Value, false, true, true);
+            Group->SetHasPerInstancePrevTransforms(bMoving);
+            Group->AddInstances(Batch.Value, false, false, false);
+        }
+        else if (bMoving)
+        {
+            // The component itself never moves. TSR needs each instance's last
+            // pose, even on the first stationary frame after a train stops.
+            // Layout edits and loads can replace objects at the same indices.
+            const auto& Previous = bEdited ? Batch.Value : PreviousMovingBatches.FindChecked(Key);
+            Group->BatchUpdateInstancesTransforms(0, Batch.Value, Previous, false, false, false);
         }
         else
         {
-            Group->ClearInstances();
-            Group->AddInstances(Batch.Value, false, false, false);
+            Group->BatchUpdateInstancesTransforms(0, Batch.Value, false, true, true);
+        }
+        if (bMoving)
+        {
+            PreviousMovingBatches.Add(Key, MoveTemp(Batch.Value));
         }
     }
     Revision = Frame.revision;

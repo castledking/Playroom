@@ -35,5 +35,6 @@ private:
     TMap<FName,uint32> OverrideIndices;
     UPROPERTY() TArray<TObjectPtr<UStaticMesh>> Primitives;
     UPROPERTY(Transient) TMap<uint32,TObjectPtr<UInstancedStaticMeshComponent>> Groups;
+    TMap<uint32, TArray<FTransform>> PreviousMovingBatches;
     uint32 Revision=0;
 };

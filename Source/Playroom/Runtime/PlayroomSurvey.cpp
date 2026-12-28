@@ -7,6 +7,15 @@
 // Reference camera positions for the layout produced by MakeGrandTour.
 FPlayroomSurvey::FPlayroomSurvey() : Prefix(TEXT("RailFit"))
 {
+    // Compare the same moving train at fixed frame counts. Run Grand Tour
+    // with -PlayroomRailSurvey=<slot> -PlayroomMotionSurvey -UseFixedTimeStep -fps=60.
+    if (FParse::Param(FCommandLine::Get(), TEXT("PlayroomMotionSurvey")))
+    {
+        bMotion = true;
+        Views.Add({TEXT("Moving"), {{220, 264, 32}, -110, -29, 59}});
+        Views.Add({TEXT("Passing"), {{220, 264, 32}, -110, -29, 59}});
+        return;
+    }
     Views.Add({TEXT("Bridge"), {{357, 179, 53}, -128, -28, 70}});
     Views.Add({TEXT("Corner"), {{378, 183, 48}, 130, -34, 66}});
     Views.Add({TEXT("Points"), {{302, 277, 53}, 46, -34, 70}});
@@ -100,7 +109,8 @@ void FPlayroomSurvey::Update(play::Frame& Frame, play::Sandbox& Session, UCamera
         ++Frame.revision;
     }
     // Allow the door, exposure and temporal history to settle after each cut.
-    if (!bRequested && Frames > 35 && FPlatformTime::Seconds() - Started > 2.5)
+    if (!bRequested && (bMotion ? Frames >= (Index == 0 ? 80 : 32) :
+                        Frames > 35 && FPlatformTime::Seconds() - Started > 2.5))
     {
         FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%s.png"), Prefix, Shot.Name), false, false);
         bRequested = true;

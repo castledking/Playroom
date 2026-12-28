@@ -229,6 +229,40 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
         return false;
     }
     const play::Vec3 Start = Parts.back().pose.pos;
+    // The engine is the only object moving in this room. Its instance groups
+    // stay fixed, so only per-instance history can reproject these pixels.
+    TMap<UInstancedStaticMeshComponent*, FTransform> Sampled;
+    for (auto* Group : TInlineComponentArray<UInstancedStaticMeshComponent*>(Pawn))
+    {
+        FTransform Current;
+        if (Group->GetInstanceTransform(0, Current))
+        {
+            Sampled.Add(Group, Current);
+        }
+    }
+    Pawn->Tick(1.f / 60);
+    int32 MovingGroups = 0;
+    for (const auto& Sample : Sampled)
+    {
+        FTransform Current, Previous;
+        if (Sample.Key->GetInstanceTransform(0, Current) && !Current.Equals(Sample.Value))
+        {
+            ++MovingGroups;
+            TestTrue(TEXT("Train instance retains its previous pose"),
+                     Sample.Key->GetInstancePrevTransform(0, Previous) && Previous.Equals(Sample.Value));
+        }
+    }
+    TestTrue(TEXT("Train motion reached the mesh instances"), MovingGroups > 0);
+    Pawn->Scene->Present(Pawn->GetPlayroomFrame());
+    for (const auto& Sample : Sampled)
+    {
+        FTransform Current, Previous;
+        if (Sample.Key->GetInstancePrevTransform(0, Previous))
+        {
+            TestTrue(TEXT("Stationary instances have zero velocity"),
+                     Sample.Key->GetInstanceTransform(0, Current) && Previous.Equals(Current));
+        }
+    }
     for (int32 I = 0; I < 48; ++I)
     {
         Pawn->Tick(.25f);

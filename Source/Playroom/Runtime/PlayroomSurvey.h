@@ -24,5 +24,5 @@ private:
     double Width = 0, Depth = 0;
     int32 Index = 0, Frames = 0;
     double Started = 0;
-    bool bRequested = false;
+    bool bRequested = false, bMotion = false;
 };
