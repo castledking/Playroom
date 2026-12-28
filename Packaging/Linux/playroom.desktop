@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Playroom
+Comment=Build toy railways and run trains in a childhood playroom
+Exec=playroom
+Icon=playroom
+Terminal=false
+Categories=Game;Simulation;
+Keywords=railway;trains;sandbox;toys;
+StartupWMClass=Playroom

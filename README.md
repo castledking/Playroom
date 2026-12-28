@@ -1,0 +1,220 @@
+# Playroom
+
+**Version 0.1.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a two-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
+
+![Grand Tour R40 with trains on the upper and lower circuits](Docs/Screenshots/RailFitOverview.png)
+
+## Run the Linux release
+
+Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/latest)** from the release assets. From the download directory, make it executable and launch it.
+
+```sh
+chmod +x Playroom-Linux.AppImage
+./Playroom-Linux.AppImage
+```
+
+The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **Playroom-Linux.tar.gz** and keep the extracted files together.
+
+```sh
+tar -xzf Playroom-Linux.tar.gz
+./Playroom/Playroom.sh
+```
+
+For native Windows and macOS builds, see the [packaging guide](Packaging/README.md). The [roadmap](Docs/Roadmap.md) records which platforms and configurations have been tested.
+
+### Start playing
+
+[Title screen](Docs/Screenshots/Title.png) · [Pause menu](Docs/Screenshots/Paused.png) · [Load layout](Docs/Screenshots/Layouts.png)
+
+| Title screen | What opens |
+| --- | --- |
+| **New playroom** | A furnished room with an empty floor. Follow the [first loop walkthrough](#build-your-first-loop) to start building. |
+| **Play Grand Tour** | An editable copy of the built-in railway. The original template is read-only. Save to a slot to keep your changes. |
+| **Load layout** | Your saved layouts in slots 1–9. |
+| **Continue** | The most recently saved slot. This option appears once you have a save. |
+
+Click a menu item or use the arrow keys and **Enter**. Press **Esc** during play to pause. From there you can save, load, check controls, return to the title screen or quit. If you’re holding a piece or riding a train, **Esc** first cancels placement or leaves train view. In a menu, **Esc** goes back.
+
+### Save your layout
+
+Saves are manual. Open **Save layout** or **Load layout** from the pause menu, then click a slot or press **1–9**. During play, **[** and **]** cycle slots, **F5** saves to the selected slot and **F9** loads it.
+
+The game asks for confirmation before overwriting a saved layout or replacing the current room. **Cancel** is selected by default. To keep both versions, save to an empty slot first.
+
+Both Linux release formats keep layouts in `${XDG_DATA_HOME:-$HOME/.local/share}/Playroom/Saved/SaveGames`. By default that’s `~/.local/share/Playroom/Saved/SaveGames`. The files are named `Playroom_1.sav` through `Playroom_9.sav`. Each overwrite keeps one previous copy, such as `Playroom_1_previous.sav`.
+
+To use a separate profile, set `PLAYROOM_USER_DIR` to an absolute directory. The game appends `Saved/SaveGames` to that directory.
+
+```sh
+PLAYROOM_USER_DIR="$HOME/Playroom-test" ./Playroom-Linux.AppImage
+```
+
+### Explore Grand Tour
+
+The lower line passes through the tower arch and tunnel hill. The upper line crosses the bridges and the tower's second storey. Aim at the parked mountain engine and press **T** to climb to the chalet. At the top, press **X** and then **T** to head back down. Press **V** to follow a train or see the line from its cab.
+
+[Corner](Docs/Screenshots/RailFitCorner.png) · [Suspension bridge](Docs/Screenshots/RailFitBridge.png) · [Junction](Docs/Screenshots/RailFitPoints.png) · [Mountain incline](Docs/Screenshots/RailFitMountain.png)
+
+### Display quality
+
+On desktops of at least 1920 × 1080, the game defaults to borderless fullscreen at desktop resolution. It uses Epic quality, 100% resolution scale and temporal super resolution (TSR). On a 4K desktop this renders at 3840 × 2160. Pass `-PlayroomKeepSettings` to preserve custom settings or `-Windowed -ResX=1920 -ResY=1080` to request a window for one run. Play In Editor keeps the editor viewport size.
+
+## Build your first loop
+
+![The split-entry playroom from the entrance](Docs/Screenshots/SplitEntryEntrance.png)
+
+1. Walk past the toy bins and turn right. Look for the short wooden door under the sloped ceiling. Press **E** to open it, then **C** to crouch before entering. Walk back past the slope before standing up.
+2. Aim at the green track tote, press **E**, type **curve** and press **Enter**. Back out with the piece, stand up and find a clear patch of floor. **B** switches to the building camera.
+3. Aim down, wait for a mint preview and left-click. Press **F** seven times. Each press mates the next piece to an open socket. The eighth curve should report both ends connected. Leave roughly a metre clear around the first piece.
+4. Get a locomotive from the red tote, or press **4**. Aim at the rails and left-click. Press **T** to start. **V** cycles through follow, locomotive and the previous view.
+5. Return to the room view. Try removing an unoccupied track with **Delete**. The train stops at the gap. **Ctrl+Z** restores the previous layout. For an oval, insert the same total straight length on the two opposite sides of a circle.
+6. Open the pause menu and save to an empty slot. Return to the title screen and load that slot. Check that the track, locomotive and motor state match what you saved.
+
+The revised room checks old layouts before loading them. If the game reports that an item no longer fits, your current scene and the save file are unchanged. Switch to another slot before saving to preserve the original.
+
+[A 12-piece railway](Docs/Screenshots/UnrealLoop.png) · [Following the train](Docs/Screenshots/UnrealTrain.png)
+
+## Controls
+
+The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.png) and [structure](Docs/Screenshots/HudStructures.png) totes show a miniature of each item. Click a card or use its number on the current page. Outside a menu, number keys pick the pieces listed below.
+
+| Action | Input |
+| --- | --- |
+| Move, look, crouch, slow down, move faster | WASD, mouse, C, Shift, left Alt |
+| Toggle building view, rise, descend | B, Space, left Ctrl |
+| Select, interact, open context menu | Left-click, E, right-click |
+| Browse toys or stored objects | E on a tote, Tab for the catalogue, L for storage. Click a card or press its number to take that item |
+| Find a toy | Type to filter, Backspace to edit. Click a category or use square brackets. Esc, Tab or right-click closes the menu |
+| Browse by keyboard | Arrows or wheel to highlight, Enter to take, Page Up / Down to change pages, Home / End to jump to the first or last item |
+| Pause, go back, cancel a held piece or leave train view | Esc |
+| Show controls | H or the pause menu |
+| Quick retrieval | 1 curve, 2 short, 3 long, 4 engine, 5 carriage |
+| Building shortcuts | 6 half straight, 7 double tower, 8 strut, 9 red suspension bridge, 0 blue suspension bridge |
+| Pick up a bin, switch or vehicle | Right-click, select Pick up. E performs the primary action |
+| Place or cancel | Left-click or Enter to place. Right-click or Esc to cancel. Red means the position is invalid |
+| Keep building with the same toy | Shift+click or Shift+Enter places a fresh copy and keeps the next one ready. Moving an existing object or placing a limited piece ends placement |
+| Turn, change reach, nudge on room axes | Q / R, wheel, arrows. Hold Shift for finer steps |
+| Adjust height, reset adjustments | Page Up / Down in 12 cm steps, Shift for 1 cm, Home to reset reach and offsets |
+| Toggle 5 cm grid or endpoint magnet | G or M while holding a piece |
+| Extend selected track with the held piece or repeat the last track | F at its usual end, Shift+F at its opposite end |
+| Duplicate, return to storage, undo, redo | Ctrl+D, Delete, Ctrl+Z, Ctrl+Y |
+| Switch points | E on an unoccupied turnout. The active route is gold |
+| Control targeted or selected engine | T start/stop, X reverse, minus/plus speed, V camera. The wheel adjusts speed while aiming at a train or riding it |
+| Couple or release | Place a carriage close behind a locomotive on the rails and press K on the carriage. K again releases it and any followers |
+| Save, load, cycle nine slots | F5, F9, square brackets |
+
+### Fitting track together
+
+New curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
+
+- Two 45° curves move the line 40 cm forward and 40 cm sideways. A curved incline covers the same ground and finishes 12 cm higher.
+- Four curves reverse direction with 80 cm between track centres. Two long straights span that distance. Eight curves close a circle.
+- The straight route through a switch matches one long. Its branch follows one half straight and a 45° bend in the chosen direction.
+- Click the desired arm of either crossing, then press **F** to extend it. Right-click to choose a line when another piece hides the arm.
+
+Older layouts retain their original geometry. To repair one, open **Tab** and search for `legacy curve` or select an old curve and press **F** to repeat it. **1** always retrieves the new curve. Both radii can share a layout, but swapping a single curve shifts its far socket. Saving writes format 3, so use a separate slot if you still play older builds.
+
+### Building on several levels
+
+Use the blue tote for structures or press **Tab** and type a few words in any order.
+
+Each layout has **one Double tower, one Mountain and one Mountain incline**. The catalogue shows how many are available. Use **E** to reposition one or **Delete** to return it to storage. The tote, quick keys, catalogue and **F** all draw from the same supply.
+
+- **Turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
+- **Double tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
+- **Upper crossing** has four sockets. Press **2** or **3**, aim at an open track end on the second storey and click. You can build the whole upper line with no struts. For a hidden exit, right-click the tower and press **2** to build across the arch or **3** to build parallel to it. Retrieve a track and press **F** to attach it.
+- **Inclines** climb 12 cm. Search for `curved left` or `curved right` for a climbing quarter turn. Place an incline, retrieve a bridge and press **F**. Retrieve another incline and press **Shift+F** to connect its high end first. Raised straights and curves gain blue railings automatically.
+- **Struts** are optional. Press **8**, aim at a raised joint and click. Each strut has two legs with room for a lower train between them. **F** stacks another 12 cm strut. Moving or removing one leaves the rails where they are.
+- **Bridges** start 12 cm above the floor with four attached piers. For a higher bridge, place a strut with **8**, then press **9** for red or **0** for blue. Aim at the top of the strut and click, or use **F** with the strut selected. **Shift+F** sends the span the opposite way. Press **8** again, aim at either hanging foot at the far end and click to [slide the second strut underneath](Docs/Screenshots/BridgeFootSnap.png). The truss bridge works the same way. **Page Down** allows a flat span at floor level.
+- **Tunnel hills** carry a straight or curved track above an independent straight tunnel. Attach a hill to a ramp crest with **F** to connect its upper track. Right-click the hill to choose the other line.
+- **Mountain incline** climbs three levels in a half turn. Place it and press **F** to snap the Mountain onto its summit. The train stops at the chalet. Press **X** then **T** to send it back down.
+
+![A locomotive on the lower line between two struts carrying a suspension bridge](Docs/Screenshots/StackedBridge.png)
+
+See the [track profile](Docs/Architecture.md#track-profile) for the bed width, rail spacing and wheel height shared by the track and train models.
+
+### Explore the room
+
+[Floor plan](Docs/Screenshots/SplitEntryPlan.png) · [Opposite corner](Docs/Screenshots/SplitEntryOpposite.png) · [Stair slope](Docs/Screenshots/SplitEntrySlope.png) · [Utility closet](Docs/Screenshots/SplitEntryCloset.png) · [Under the stairs](Docs/Screenshots/SplitEntryUnderStairs.png)
+
+[Clock and desk](Docs/Screenshots/SplitEntryDesk.png) · [Jade lamp](Docs/Screenshots/SplitEntryLamp.png) · [Futon and window](Docs/Screenshots/SplitEntryFuton.png) · [TV and ledge](Docs/Screenshots/SplitEntryLedge.png) · [Rotary phone](Docs/Screenshots/SplitEntryPhone.png)
+
+Aim at the rotary phone and press **E** to pick it up. Aim at the top of the wooden ledge and left-click to put it down. The chair and tall lamp are available through **Tab**.
+
+## Build from source
+
+Playroom is a native Unreal Engine 5.9 C++ project. Start with Epic's [Linux development guide](https://dev.epicgames.com/documentation/unreal-engine/linux-development-quickstart-for-unreal-engine) or [Windows setup](https://dev.epicgames.com/documentation/en-us/unreal-engine/install-unreal-engine). Install the editor and its matching C++ toolchain. The project launcher also needs Python 3.9 or newer. SDL and OpenGL development packages are only for the optional Linux client.
+
+Set `UE_ROOT` or pass `--engine` with the path to the Engine directory or its parent. Replace the example path with your installation and run from the project root.
+
+```sh
+export UE_ROOT="/path/to/UnrealEngine"
+python3 Scripts/unreal.py build
+python3 Scripts/unreal.py test
+python3 Scripts/unreal.py play
+python3 Scripts/unreal.py shipping
+```
+
+In Windows PowerShell with the matching Visual Studio C++ tools and Windows SDK installed, use the equivalent commands.
+
+```powershell
+$env:UE_ROOT = "C:\Program Files\Epic Games\UE_5.9"
+py -3 Scripts/unreal.py build
+py -3 Scripts/unreal.py test
+py -3 Scripts/unreal.py play
+py -3 Scripts/unreal.py shipping
+```
+
+- **build** calls Unreal Build Tool for the Development Editor target.
+- **test** runs the SaveGame, example layout and item asset tests in editor context and gameplay automation in a separate game world. It checks the JSON results in `Saved/AutomationReport/Railway` and `Saved/AutomationReport/World`. Both test processes use a null renderer.
+- **prepare** builds and regenerates any missing `M_Surface`, translucent `M_Preview` or vertex-coloured `M_Lamp` and `M_Track` materials under `Content/Playroom`. The editor Python plugin uses offscreen rendering to compile the materials. It preserves existing assets. The generation script uses the [Material Editing Library](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/MaterialEditingLibrary?application_version=5.9).
+- **play** performs preparation and starts the editor executable with `-game`. **editor** performs preparation and opens the editor instead. Click Play to see the runtime-generated room. The empty Entry map needs no hand-placed actors. If opening the project directly, run preparation once before checking ghost transparency or cooking. Use standalone play if editor shortcuts intercept controls.
+- **package** builds a Development game, cooks the Entry map and stages the application under `Saved/StagedBuilds`.
+- **shipping** builds a Shipping game. See [Packaging](Packaging/README.md) for generating standalone release files.
+
+### Linux development launchers
+
+Run `./play.sh` to build and play through the editor executable. Run `./play.sh --packaged` to launch the staged Linux game. This script builds a missing package once. After changing code or content, refresh the Development package with `python3 Scripts/unreal.py package`. The source launcher defaults to the project's `Saved/SaveGames` directory and accepts `PLAYROOM_USER_DIR` to select another profile.
+
+Run `./play.sh --example` to open a separate profile in `Saved/ExampleProfile`. It copies only missing examples into the following slots. Choose a slot from the title screen to load it. Saving changes in this profile leaves the original example files intact.
+
+| Slot | Example | What to try |
+| --- | --- | --- |
+| 1 | [Station Loop](Examples/StationLoop.sav) | Follow an engine around a 12-piece circuit. |
+| 2 | [Highlands](Examples/Highlands.sav) | Watch [two trains pass through the tower](Docs/Screenshots/ClockTower.png) and start the [mountain engine](Docs/Screenshots/Mountain.png). |
+| 3 | [Grand Tour](Examples/GrandTour.sav) | Explore the original layout with 38 cm bends. |
+| 4 | [Grand Tour R40](Examples/GrandTourR40.sav) | Explore the revised circuits with 40 cm bends and 15 loose trestles. |
+
+![Highlands with the double clock tower, mountain line and suspension bridges](Docs/Screenshots/Highlands.png)
+
+[Empty arch](Docs/Screenshots/EmptyArch.png) · [Tower over an existing track](Docs/Screenshots/TowerOnTrack.png)
+
+The [optional SDL playtest client](Tools/Playtest/README.md) starts with `./play.sh --playtest`. It writes separate raw layouts under `Saved/Playtest`. F11 toggles fullscreen and F10 quits in that client.
+
+## Development
+
+```sh
+cmake -S . -B build -DPLAYROOM_PLAYTEST=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build -j 4
+ctest --test-dir build --output-on-failure
+```
+
+Set `PLAYROOM_PLAYTEST=OFF` to run the portable suites and Grand Tour layout check without the SDL client. The Unreal project uses Unreal Build Tool. [Architecture](Docs/Architecture.md) covers artwork replacement, data assets and the layout format. [Validation and roadmap](Docs/Roadmap.md) lists what has been tested and the work remaining.
+
+### Capture the room and railway
+
+For room comparisons, use a Development package and a separate profile. The [room survey](Source/Playroom/Runtime/PlayroomSurvey.cpp) takes sixteen views, including the [cutaway](Docs/Screenshots/SplitEntryCutaway.png) and [floor plan](Docs/Screenshots/SplitEntryPlan.png), then exits.
+
+```sh
+python3 Scripts/unreal.py package
+profile="$(mktemp -d)"
+PLAYROOM_USER_DIR="$profile" ./play.sh --packaged -PlayroomSurvey -RenderOffscreen \
+    -Unattended -NoSplash -NoSound -Windowed -ResX=2560 -ResY=1440
+ls "$profile"/Saved/Screenshots/Linux/SplitEntry*.png
+```
+
+To check the packaged railway visually, run the following command on Linux. The Development build loads example slot 4 through the same loader as **F9**, captures five views under `Saved/ExampleProfile/Saved/Screenshots/Linux` and exits. The cameras assume the original Grand Tour R40 layout. The survey leaves the save file untouched.
+
+```sh
+./play.sh --example -PlayroomRailSurvey=4 -RenderOffscreen -Unattended -NoSound -Windowed -ResX=2560 -ResY=1440
+```

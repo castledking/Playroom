@@ -1,0 +1,471 @@
+#include "Sandbox.h"
+#include <cctype>
+
+namespace play {
+namespace {
+std::string lower(std::string s) {
+    for (char& c : s) {
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+bool matches(const std::string& text, const std::string& query) {
+    const auto name = lower(text);
+    for (auto start = query.find_first_not_of(' '); start != std::string::npos;) {
+        const auto end = query.find(' ', start);
+        if (name.find(query.substr(start, end - start)) == std::string::npos) {
+            return false;
+        }
+        start = query.find_first_not_of(' ', end);
+    }
+    return true;
+}
+std::string actionName(const Object& o) {
+    if (o.bin()) {
+        return "Browse toys";
+    }
+    if (o.motor()) {
+        return o.running ? "Stop motor" : "Start motor";
+    }
+    if (o.carriage()) {
+        return o.parent ? "Uncouple" : "Couple";
+    }
+    if (o.rail() && rails().at(o.key).switchPort >= 0) {
+        return o.branch ? "Set straight" : "Set branch";
+    }
+    return "Pick up";
+}
+} // namespace
+void Sandbox::menu(Panel mode, const std::string& category) {
+    hover.reset();
+    panel = mode;
+    group = category;
+    filter.clear();
+    row = 0;
+    toastTime = 0;
+    refreshOptions();
+}
+void Sandbox::refreshOptions() {
+    options.clear();
+    if (panel == Panel::Catalogue) {
+        auto included = [&](const Item& item) {
+            if (filter.empty()) {
+                return true;
+            }
+            const auto caption = describe(item);
+            return matches(item.label + " " + item.key + " " + item.category + " " + caption.name + " " +
+                           caption.detail, filter);
+        };
+        if (group == "library") {
+            for (auto& [id, o] : state.objects) {
+                if (o.stored) {
+                    const auto& item = catalogue.at(o.key);
+                    if (included(item)) {
+                        options.push_back({item.label + "   #" + std::to_string(id), o.key, id});
+                    }
+                }
+            }
+        } else {
+            // Keep the old radius available to repair or extend migrated layouts.
+            const bool legacy = std::any_of(state.objects.begin(), state.objects.end(), [](const auto& pair) {
+                return railFamily(pair.second.key) != pair.second.key;
+            });
+            for (const auto& [key, item] : catalogue) {
+                const bool roomItem = item.category != "track" && item.category != "trains" &&
+                                      item.category != "structures";
+                if ((!legacy && railFamily(key) != key) ||
+                    (!group.empty() && (group == "room" ? !roomItem : item.category != group))) {
+                    continue;
+                }
+                if (included(item)) {
+                    options.push_back({item.label, key});
+                }
+            }
+        }
+        std::stable_sort(options.begin(), options.end(),
+                         [](const Option& a, const Option& b) { return a.label < b.label; });
+        if (!filter.empty()) {
+            // Prefer words in the display name to incidental category matches.
+            std::stable_partition(options.begin(), options.end(),
+                                  [&](const Option& item) { return matches(item.label, filter); });
+            std::stable_partition(options.begin(), options.end(),
+                                  [&](const Option& item) { return lower(item.label).starts_with(filter); });
+        }
+    } else if (panel == Panel::Context) {
+        if (selected == -1) {
+            options.push_back({state.open ? "Close the door" : "Open the door", "use"});
+        } else if (const auto* o = state.get(selected)) {
+            const std::string primary = actionName(*o);
+            options.push_back({primary, "use"});
+            if (o->motor()) {
+                options.push_back({"Reverse direction", "x"});
+                options.push_back({"Couple or release last car", "k"});
+                options.push_back({"Ride along", "v"});
+            }
+            if (primary != "Pick up") {
+                options.push_back({"Pick up", "move"});
+            }
+            if (o->key == "tower") {
+                options.push_back({"Upper track across arch", "path", 0});
+                options.push_back({"Upper track along arch", "path", 1});
+            } else if (tunnelHill(o->key)) {
+                options.push_back({"Build from lower track", "path", 0});
+                options.push_back({"Build from upper track", "path", 1});
+            } else if (o->key == "crossing.compact" || o->key == "crossing") {
+                const int across = o->key == "crossing" ? 1 : 0;
+                options.push_back({"Build across crossing", "path", across});
+                options.push_back({"Build along crossing", "path", 1 - across});
+            } else if (o->rail()) {
+                options.push_back({"Extend this track", "extend"});
+            }
+            if (!catalogue.at(o->key).onePerLayout) {
+                options.push_back({"Duplicate", "duplicate"});
+            }
+            options.push_back({"Return to storage", "store"});
+        } else {
+            options.push_back({"Object catalogue", "browse"});
+            options.push_back({"Removed objects", "library"});
+            options.push_back({fly ? "Return to player" : "Building camera", "b"});
+            options.push_back({"Controls", "h"});
+        }
+    }
+}
+
+void Sandbox::choose(int index) {
+    if (index < 0 || index >= int(options.size())) {
+        return;
+    }
+    const Option choice = options[index];
+    const bool catalogueChoice = typing();
+    if (catalogueChoice) {
+        // Retrieval closes the menu on success. A unique piece already
+        // in the room should leave the player in the same tote.
+        retrieve(choice.action, choice.id);
+        return;
+    }
+    panel = Panel::None;
+    const auto* o = state.get(selected);
+    if (choice.action == "use") {
+        if (o && o->carriage()) {
+            couple(selected);
+        } else {
+            operate(selected);
+        }
+    } else if (choice.action == "move" && o) {
+        retrieve(o->key, selected);
+    } else if (choice.action == "duplicate" && o) {
+        retrieve(o->key);
+    } else if (choice.action == "store") {
+        store(selected);
+    } else if (choice.action == "path" && o) {
+        selectPath(*o, choice.id);
+    } else if (choice.action == "extend") {
+        lastTrack = selected;
+        extend();
+    } else if (choice.action == "browse") {
+        menu(Panel::Catalogue);
+    } else if (choice.action == "library") {
+        menu(Panel::Catalogue, "library");
+    } else {
+        press(choice.action);
+    }
+}
+
+void Sandbox::page(int step) {
+    if (!options.empty()) {
+        const int last = int(options.size()) - 1;
+        const int next = std::clamp(row / pageSize + step, 0, last / pageSize);
+        row = std::min(last, next * pageSize + row % pageSize);
+    }
+}
+
+void Sandbox::category(int index) {
+    menu(Panel::Catalogue, categories.at(index));
+}
+
+void Sandbox::pointer(double x, double y, double aspect, bool click) {
+    if (!menuOpen() || !(aspect > 0) || !std::isfinite(aspect)) {
+        return;
+    }
+    // Build the same hit regions used for drawing. This also works between
+    // frames, e.g. a scroll followed by a click within one input tick.
+    Frame frame;
+    const double scale = hudScale(aspect, 1.);
+    drawMenu(frame, aspect / scale, 1. / scale);
+    x *= aspect / scale;
+    y /= scale;
+    hover.reset();
+    for (const auto& region : frame.controls) {
+        if (x < region.x || y < region.y || x >= region.x + region.w || y >= region.y + region.h) {
+            continue;
+        }
+        hover = region;
+        if (region.action == UiAction::Choose) {
+            row = region.index;
+        }
+        if (!click) {
+            return;
+        }
+        switch (region.action) {
+        case UiAction::Choose: choose(row); break;
+        case UiAction::Close: panel = Panel::None; break;
+        case UiAction::Clear:
+            filter.clear();
+            row = 0;
+            refreshOptions();
+            break;
+        case UiAction::Previous: page(-1); break;
+        case UiAction::Next: page(1); break;
+        case UiAction::Category: category(region.index); break;
+        }
+        return;
+    }
+}
+
+void Sandbox::panelInput(const std::string& key) {
+    if (key == "escape" || key == "rmb" || key == "tab" ||
+        (panel == Panel::Help && (key == "h" || key == "enter" || key == "lmb"))) {
+        panel = Panel::None;
+        return;
+    }
+    if (panel == Panel::Help) {
+        return;
+    }
+    hover.reset();
+    const int count = int(options.size());
+    const int stride = typing() && count > columns ? columns : 1;
+    if (key == "enter" || key == "lmb") {
+        choose(row);
+    } else if (key == "left" || key == "right" || key == "wheelup" || key == "wheeldown") {
+        const int step = key == "left" || key == "wheelup" ? -1 : 1;
+        row = count ? (row + count + step) % count : 0;
+    } else if (count && (key == "up" || key == "down")) {
+        // Wrap within the highlighted column, even on a partial last row.
+        const int column = row % stride;
+        if (key == "up") {
+            row = row < stride ? column + (count - 1 - column) / stride * stride : row - stride;
+        } else {
+            row = row + stride < count ? row + stride : column;
+        }
+    } else if (key == "home" || key == "end") {
+        row = key == "home" ? 0 : std::max(0, count - 1);
+    } else if (key == "pageup" || key == "pagedown") {
+        page(key == "pageup" ? -1 : 1);
+    } else if (typing() && (key == "leftbracket" || key == "rightbracket")) {
+        const int current = int(std::find(categories.begin(), categories.end(), group) - categories.begin());
+        const int n = int(categories.size());
+        category((current + n + (key == "leftbracket" ? -1 : 1)) % n);
+    } else if (key.size() == 1 && key[0] >= '1' && key[0] <= '9') {
+        choose(row / pageSize * pageSize + key[0] - '1');
+    } else if (typing()) {
+        if (key == "backspace" && !filter.empty()) {
+            filter.pop_back();
+        } else if (filter.size() < 28 && key == "space") {
+            filter += " ";
+        } else if (filter.size() < 28 && key.size() == 1 && key[0] >= 'a' && key[0] <= 'z') {
+            filter += key;
+        } else {
+            return;
+        }
+        row = 0;
+        refreshOptions();
+    }
+}
+
+void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
+    if (panel != Panel::None) {
+        panelInput(key);
+        return;
+    }
+    if (key == "escape") {
+        if (holding()) {
+            clearHand();
+        } else if (watch) {
+            watch = 0;
+        } else {
+            selected = 0;
+        }
+        return;
+    }
+    if (ctrl && (key == "z" || key == "y")) {
+        undo(key == "y" || shift);
+        return;
+    }
+    if (key == "tab" || key == "l") {
+        menu(Panel::Catalogue, key == "l" ? "library" : "");
+        return;
+    }
+    if (key == "h") {
+        menu(Panel::Help);
+        return;
+    }
+    if (key == "b") {
+        watch = 0;
+        fly = !fly;
+        if (!fly) {
+            view.pos = feet + Vec3{0, 0, crouched ? 94. : 159.};
+        }
+        notice(fly ? "Building camera     /     Space  rise     Ctrl  descend" : "Back on foot");
+        return;
+    }
+    if (key == "c" && !fly) {
+        if (!crouched || canStand(feet, 174, doorYaw)) {
+            crouched = !crouched;
+        } else {
+            notice("Low ceiling");
+        }
+        return;
+    }
+    if (key == "g") {
+        grid = !grid;
+        notice(grid ? "5 cm grid on" : "Grid off");
+    }
+    if (key == "leftbracket" || key == "rightbracket") {
+        saveSlot = (saveSlot + (key == "leftbracket" ? 7 : 9)) % 9 + 1;
+        notice("Layout " + std::to_string(saveSlot) + "     /     F5  save     F9  load");
+        return;
+    }
+    if (key == "f") {
+        toastTime = 0;
+        if (!extend(shift) && !toastTime) {
+            notice("No free exit here");
+        }
+        return;
+    }
+    if (key.size() == 1 && key[0] >= '0' && key[0] <= '9') {
+        static const char* quick[] = {"bridge.blue", "curve", "short", "long",  "engine",
+                                      "car",         "half",  "tower", "strut", "bridge.red"};
+        retrieve(quick[key[0] - '0']);
+        return;
+    }
+    if (holding()) {
+        if (key == "lmb" || key == "enter") {
+            const auto held = ghost.object;
+            const bool repeat = shift && !held.id && !catalogue.at(held.key).onePerLayout;
+            const double angle = spin, distance = reach, height = raise;
+            const bool snap = magnet;
+            if (place() && repeat && retrieve(held.key)) {
+                spin = angle;
+                reach = distance;
+                raise = height;
+                magnet = snap;
+                project();
+            }
+            return;
+        }
+        if (key == "rmb") {
+            clearHand();
+            return;
+        }
+        if (key == "delete") {
+            if (ghost.object.id) {
+                store(ghost.object.id);
+            } else {
+                clearHand();
+            }
+            return;
+        }
+        const double step = shift ? .2 : 1.;
+        if (key == "m") {
+            magnet = !magnet;
+        }
+        if (key == "q" || key == "r") {
+            spin = std::remainder(
+                spin + (key == "q" ? -1 : 1) * (ghost.object.vehicle() ? 180. : (shift ? 1. : 15.)), 360.);
+        }
+        if (key == "wheelup" || key == "wheeldown") {
+            reach = std::clamp(reach + (key == "wheelup" ? 1 : -1) * (shift ? 1. : 12.), -280., 280.);
+        }
+        if (key == "up") {
+            nudge.x += step;
+        }
+        if (key == "down") {
+            nudge.x -= step;
+        }
+        if (key == "left") {
+            nudge.y -= step;
+        }
+        if (key == "right") {
+            nudge.y += step;
+        }
+        if (key == "pageup" || key == "pagedown") {
+            raise = std::clamp(raise + (key == "pageup" ? 1 : -1) * (shift ? 1. : railRise), -200., 200.);
+        }
+        if (key == "home") {
+            reach = raise = 0;
+            nudge = {};
+        }
+        project();
+        return;
+    }
+    const Hit hit = focus();
+    const Id aim = hit.id;
+    if (key == "rmb") {
+        selected = aim;
+        watch = 0;
+        menu(Panel::Context);
+        return;
+    }
+    if (key == "lmb" || key == "e") {
+        watch = 0;
+        selected = aim;
+        if (const auto* o = state.get(aim); o && o->rail()) {
+            lastTrack = aim;
+            if (selectablePaths(o->key)) {
+                const Vec3 local = o->pose.local(hit.pos);
+                const bool second = tunnelHill(o->key) ? local.z >= railRise - 1.1
+                                    : o->key == "crossing" ? std::abs(local.y) > std::abs(local.x - longRun / 2)
+                                                          : std::abs(local.x - towerHalfSpan) > std::abs(local.y);
+                selectPath(*o, second ? 1 : 0);
+            }
+        }
+        if (key == "e" || aim == -1) {
+            operate(aim);
+        }
+        return;
+    }
+    const Id target = watch ? selected : (aim ? aim : selected);
+    if (key == "delete") {
+        store(target);
+        return;
+    }
+    if (ctrl && key == "d") {
+        if (const auto* o = state.get(target)) {
+            retrieve(o->key);
+        }
+        return;
+    }
+    if (key == "k") {
+        if (auto* o = active(target); o && o->vehicle()) {
+            couple(target);
+        } else {
+            couple(selected);
+        }
+        return;
+    }
+    Object* motor = watch ? engineFor(selected) : engineFor(aim);
+    if (!motor) {
+        motor = engineFor(selected);
+    }
+    const bool wheelSpeed = (watch || (aim && engineFor(aim))) && (key == "wheelup" || key == "wheeldown");
+    if (!motor || (!wheelSpeed && key != "t" && key != "x" && key != "plus" && key != "minus" && key != "v")) {
+        return;
+    }
+    selected = motor->id;
+    if (key == "t") {
+        operate(selected);
+    }
+    if (key == "x") {
+        motor->speed *= -1;
+        notice(motor->speed < 0 ? "Reverse" : "Forward");
+    }
+    if (wheelSpeed || key == "plus" || key == "minus") {
+        const bool faster = key == "plus" || key == "wheelup";
+        motor->speed = std::copysign(std::clamp(std::abs(motor->speed) + (faster ? 5 : -5), 2., 90.), motor->speed);
+    }
+    if (key == "v") {
+        watch = (watch + 1) % 3;
+    }
+}
+
+} // namespace play

@@ -1,0 +1,15 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PLAYTEST_DEPS REQUIRED IMPORTED_TARGET sdl2 SDL2_ttf gl)
+add_executable(playtest Main.cpp Renderer.cpp)
+target_link_libraries(playtest PRIVATE playroom_core PkgConfig::PLAYTEST_DEPS)
+target_compile_features(playtest PRIVATE cxx_std_20)
+
+if(BUILD_TESTING)
+    find_program(XVFB_RUN xvfb-run)
+    find_program(XAUTH xauth)
+    if(XVFB_RUN AND XAUTH)
+        add_test(NAME PlaytestWalkthrough
+            COMMAND ${XVFB_RUN} -a sh "${CMAKE_CURRENT_SOURCE_DIR}/check.sh" $<TARGET_FILE:playtest>)
+        set_tests_properties(PlaytestWalkthrough PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=x11" TIMEOUT 90)
+    endif()
+endif()

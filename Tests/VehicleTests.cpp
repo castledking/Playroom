@@ -1,0 +1,555 @@
+#include "Sandbox.h"
+
+#include <cstdlib>
+#include <iostream>
+
+namespace {
+using namespace play;
+
+void require(bool condition, const char* expression, int line) {
+    if (!condition) {
+        std::cerr << "VehicleTests.cpp:" << line << ": " << expression << " failed\n";
+        std::exit(1);
+    }
+}
+#define EXPECT(...) require((__VA_ARGS__), #__VA_ARGS__, __LINE__)
+bool close(double a, double b, double tolerance = 1e-6) {
+    return std::abs(a - b) < tolerance;
+}
+void run(Sandbox& game, int frames) {
+    for (int i = 0; i < frames; ++i) {
+        game.tick(1. / 60.);
+    }
+}
+const Object& object(const Sandbox& game, Id id) {
+    return game.layout().objects.at(id);
+}
+Vec3 position(const Sandbox& game, Id id) {
+    return game.network().sample(object(game, id).at).pos;
+}
+void expectGap(const Sandbox& game, Id head, Id tail) {
+    Cursor behind = object(game, head).at;
+    EXPECT(game.network().advance(behind, -16));
+    EXPECT((game.network().sample(behind).pos - position(game, tail)).length() < 1e-5);
+    EXPECT(object(game, tail).parent == head);
+}
+
+// Construct known layouts and feed them through the same codec as USaveGame.
+// Subsequent actions use only the public sandbox commands.
+void seed(Sandbox& game, const Layout& layout) {
+    const auto bytes = encodeLayout(layout, layout.network());
+    EXPECT(game.load(bytes));
+    EXPECT(game.save() == bytes);
+}
+Layout parallelLines() {
+    Layout layout;
+    for (int i = 0; i < 6; ++i) {
+        Object track{i + 1, "long", {{200. + 40 * (i % 3), 300. + 100 * (i / 3), 0}, 0}};
+        layout.objects.emplace(i + 1, track);
+    }
+    for (Object o : {Object{10, "engine"}, Object{11, "engine"}, Object{12, "car"}, Object{13, "car"}}) {
+        layout.objects.emplace(o.id, o);
+    }
+    layout.objects.at(10).at = {2, 0, 8, 1};
+    layout.objects.at(11).at = {5, 0, 30, -1};
+    layout.objects.at(12).at = {1, 0, 32, 1};
+    layout.objects.at(13).at = {1, 0, 16, 1};
+    return layout;
+}
+
+void multipleTrains() {
+    Sandbox game;
+    seed(game, parallelLines());
+    EXPECT(game.couple(10)); // automatic nearest free carriage
+    EXPECT(game.couple(13)); // append at the tail
+    expectGap(game, 10, 12);
+    expectGap(game, 12, 13);
+    EXPECT(!game.retrieve("engine", 10) && !game.retrieve("car", 12));
+    EXPECT(!game.store(1) && !game.retrieve("long", 2));
+    EXPECT(game.operate(11) && game.operate(10));
+    game.press("plus");
+    EXPECT(close(object(game, 10).speed, 32) && close(object(game, 11).speed, 27));
+    const Camera player = game.camera();
+    game.press("v");
+    const Camera follow = game.camera();
+    EXPECT((follow.pos - player.pos).length() > 50);
+    run(game, 30);
+    EXPECT(close(game.camera().pos.x - follow.pos.x, 16));
+    game.press("v");
+    EXPECT((position(game, 10) - game.camera().pos).length() < 16);
+    run(game, 30);
+    game.press("v");
+    EXPECT((player.pos - game.camera().pos).length() < 1e-6);
+    EXPECT(close(position(game, 10).x, 280) && close(position(game, 11).x, 243));
+    expectGap(game, 10, 12);
+    expectGap(game, 12, 13);
+
+    const auto rolling = game.save();
+    Sandbox resumed;
+    EXPECT(resumed.load(rolling));
+    EXPECT(resumed.save() == rolling);
+    run(game, 60);
+    run(resumed, 60);
+    EXPECT(resumed.save() == game.save());
+    EXPECT(object(resumed, 10).running && object(resumed, 11).running);
+    run(resumed, 60);
+    EXPECT(!object(resumed, 10).running && !object(resumed, 11).running);
+    EXPECT(close(position(resumed, 10).x, 320, .54) && close(position(resumed, 11).x, 200, .46));
+    expectGap(resumed, 10, 12);
+    expectGap(resumed, 12, 13);
+
+    // The rear carriage reaches the open end first when reversing.
+    EXPECT(resumed.operate(10));
+    resumed.press("x");
+    resumed.press("minus");
+    EXPECT(close(object(resumed, 10).speed, -27));
+    run(resumed, 240);
+    EXPECT(!object(resumed, 10).running);
+    EXPECT(close(position(resumed, 13).x, 200, .46));
+    expectGap(resumed, 10, 12);
+    expectGap(resumed, 12, 13);
+    for (int i = 0; i < 25; ++i) {
+        resumed.press("plus");
+    }
+    EXPECT(close(object(resumed, 10).speed, -90));
+    for (int i = 0; i < 25; ++i) {
+        resumed.press("minus");
+    }
+    EXPECT(close(object(resumed, 10).speed, -2));
+    resumed.press("x");
+    resumed.press("t");
+    run(resumed, 60);
+    resumed.press("t");
+    EXPECT(!object(resumed, 10).running && close(position(resumed, 13).x, 202, .46));
+}
+
+void detachmentAndStorage() {
+    Room room = makeRoom();
+    room.spawn = {150, 300, 0};
+    room.spawnYaw = 0;
+    Sandbox game(room);
+    seed(game, parallelLines());
+    EXPECT(game.couple(12) && game.couple(13));
+    EXPECT(game.couple(10)); // no remaining free car, release the last one
+    EXPECT(!object(game, 13).parent && object(game, 12).parent == 10);
+    EXPECT(game.operate(10));
+    run(game, 20);
+    EXPECT(close(position(game, 13).x, 216));
+    expectGap(game, 10, 12);
+    EXPECT(game.couple(13));
+    EXPECT(game.couple(12)); // releasing an intermediate car frees its followers
+    EXPECT(!object(game, 12).parent && !object(game, 13).parent);
+    game.undo();
+    expectGap(game, 12, 13);
+    game.undo(true);
+    EXPECT(!object(game, 12).parent && !object(game, 13).parent);
+    EXPECT(game.couple(12) && game.couple(13));
+    EXPECT(game.store(10));
+    EXPECT(!game.layout().get(10) && object(game, 10).stored && !object(game, 10).running);
+    EXPECT(!object(game, 12).parent && !object(game, 13).parent);
+    EXPECT(!game.operate(10) && !game.couple(10));
+    const auto stored = game.save();
+    Sandbox resumed(room);
+    EXPECT(resumed.load(stored) && resumed.save() == stored);
+    EXPECT(!resumed.layout().get(10));
+    for (const auto& part : resumed.frame(16. / 9).parts) {
+        EXPECT(part.id != 10);
+    }
+    // Aim at an unoccupied part of the line and restore from the removed library.
+    resumed.look(0, deg(std::atan2(-159., 160.)) + 10);
+    resumed.press("l");
+    resumed.press("enter");
+    EXPECT(resumed.preview().object.id == 10 && resumed.preview().valid);
+    EXPECT(resumed.place());
+    EXPECT(resumed.layout().get(10) && !object(resumed, 10).running);
+    EXPECT(object(resumed, 10).at.id == 3);
+    EXPECT(resumed.layout().objects.size() == parallelLines().objects.size());
+    EXPECT(resumed.store(6)); // unoccupied rail also leaves the graph
+    EXPECT(resumed.network().links().size() == 3);
+    EXPECT(game.load(resumed.save()) && !game.layout().get(6));
+    EXPECT(game.network().links().size() == 3);
+    EXPECT(!game.couple(10)); // no carriage close enough to the new seat
+}
+
+Layout junction(const std::string& key) {
+    Layout result;
+    const Pose joint{{240, 300, 0}, 0};
+    const Port& leg = rails().at(key).ports.at(2);
+    result.objects.emplace(1, Object{1, "long", {{200, 300, 0}, 0}});
+    result.objects.emplace(2, Object{2, key, joint});
+    result.objects.emplace(3, Object{3, "long", {{280, 300, 0}, 0}});
+    result.objects.emplace(4, Object{4, "long", {joint.world(leg.pos), leg.yaw}});
+    result.objects.emplace(5, Object{5, "engine"});
+    result.objects.emplace(6, Object{6, "car"});
+    result.objects.at(5).at = {1, 0, 36, 1};
+    result.objects.at(6).at = {1, 0, 20, 1};
+    return result;
+}
+void switches() {
+    for (const auto& key : {"right", "left"}) {
+        Sandbox game;
+        seed(game, junction(key));
+        EXPECT(game.couple(6));
+        EXPECT(game.operate(2) && object(game, 2).branch == 1);
+        EXPECT(game.operate(5));
+        run(game, 30);
+        EXPECT(object(game, 5).at.id == 2 && object(game, 5).at.path == 1);
+        EXPECT(!game.operate(2) && !game.store(2));
+        const auto crossing = game.save();
+        Sandbox resumed;
+        EXPECT(resumed.load(crossing) && resumed.save() == crossing);
+        EXPECT(object(resumed, 2).branch == 1);
+        run(resumed, 80);
+        EXPECT(object(resumed, 5).at.id == 4 && object(resumed, 6).at.id == 2);
+        EXPECT(!resumed.operate(2)); // tail still on the points
+        expectGap(resumed, 5, 6);
+        run(resumed, 35);
+        EXPECT(object(resumed, 6).at.id == 4 && resumed.operate(2));
+        EXPECT(object(resumed, 2).branch == 0);
+        EXPECT(resumed.operate(5));
+        resumed.press("x");
+        resumed.press("t");
+        run(resumed, 160);
+        EXPECT(object(resumed, 5).at.id == 1 && object(resumed, 6).at.id == 1);
+        expectGap(resumed, 5, 6);
+        resumed.press("x");
+        run(resumed, 145);
+        EXPECT(object(resumed, 5).at.id == 3);
+        expectGap(resumed, 5, 6);
+    }
+}
+
+void reversingAcrossPoints() {
+    for (int facing : {1, -1}) {
+        auto layout = junction("left");
+        // Enter the turnout from its inactive leg, then change direction
+        // while one vehicle remains on that leg and the other is on the trunk.
+        layout.objects.at(5).at = {4, 0, facing > 0 ? 25. : 9., facing};
+        layout.objects.at(6).at = {4, 0, facing > 0 ? 9. : 25., facing};
+        Sandbox game;
+        seed(game, layout);
+        EXPECT(game.couple(6) && game.operate(5));
+        if (facing > 0) {
+            game.press("x");
+        }
+        run(game, 125);
+        const Id onPoints = facing > 0 ? 5 : 6;
+        EXPECT(object(game, onPoints).at.id == 2 && object(game, onPoints).at.path == 1);
+        EXPECT(object(game, facing > 0 ? 6 : 5).at.id == 1);
+        game.press("x");
+        run(game, 100);
+        EXPECT(object(game, 2).branch == 0);
+        EXPECT(object(game, onPoints).at.id == 4);
+        EXPECT(object(game, facing > 0 ? 6 : 5).at.path == 1);
+        expectGap(game, 5, 6);
+    }
+}
+
+void elevatedRoute() {
+    Layout layout = parallelLines();
+    layout.objects.erase(6);
+    layout.objects.erase(11);
+    layout.objects.erase(13);
+    layout.objects.at(2).key = "incline";
+    layout.objects.at(3) = Object{3, "bridge", {{280, 300, railRise}, 0}};
+    layout.objects.at(4) = Object{4, "incline", {{360, 300, 0}, 180}};
+    layout.objects.at(5) = Object{5, "long", {{360, 300, 0}, 0}};
+    layout.objects.at(10).at = {1, 0, 36, 1};
+    layout.objects.at(12).at = {1, 0, 20, 1};
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(game.couple(12) && game.operate(10));
+    auto motorPart = [&] {
+        for (const Part& p : game.frame(16. / 9).parts) {
+            if (p.id == 10) {
+                return p;
+            }
+        }
+        EXPECT(false);
+        return Part{};
+    };
+    run(game, 54);
+    EXPECT(motorPart().pitch > 10 && close(motorPart().pose.pos.z, 7.5, .5));
+    expectGap(game, 10, 12);
+    run(game, 90);
+    EXPECT(close(motorPart().pitch, 0) && close(motorPart().pose.pos.z, railRise + 1.5));
+    expectGap(game, 10, 12);
+    run(game, 90);
+    EXPECT(motorPart().pitch < -10 && motorPart().pose.pos.x > 320);
+    expectGap(game, 10, 12);
+    run(game, 90);
+    EXPECT(close(motorPart().pitch, 0) && close(motorPart().pose.pos.z, 1.5));
+    expectGap(game, 10, 12);
+    game.press("x");
+    run(game, 324);
+    EXPECT(close(position(game, 10).x, 236));
+    expectGap(game, 10, 12);
+}
+
+constexpr Id towerId = 8;
+
+Layout throughTrack(const std::string& key) {
+    Layout layout;
+    layout.objects.emplace(1, Object{1, "long", {{200, 300, 0}, 0}});
+    const Pose center{{240, 300, 0}, 0};
+    if (key == "tower") {
+        layout.objects.emplace(2, Object{2, "short", center});
+        layout.objects.emplace(towerId, Object{towerId, "tower", center});
+    } else {
+        layout.objects.emplace(2, Object{2, key, center});
+    }
+    layout.objects.emplace(3, Object{3, "long", {{260, 300, 0}, 0}});
+    layout.objects.emplace(10, Object{10, "engine"});
+    return layout;
+}
+
+void clockTower() {
+    const auto& tower = rails().at("tower");
+    EXPECT(tower.ports.size() == 4 && tower.paths.size() == 2);
+    for (const auto& port : tower.ports) {
+        EXPECT(close(port.pos.z, railRise));
+    }
+    for (const auto& path : tower.paths) {
+        EXPECT(close(path.length, 20) && path.traffic == Traffic::Both);
+    }
+    auto layout = throughTrack("tower");
+    layout.objects.emplace(11, Object{11, "car"});
+    layout.objects.at(10).at = {1, 0, 31, 1};
+    layout.objects.at(11).at = {1, 0, 15, 1};
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(game.couple(11) && game.operate(10));
+    auto onShort = [](const Sandbox& session) {
+        EXPECT(object(session, 10).running);
+        EXPECT(object(session, 10).at.id == 2 && object(session, 11).at.id == 2);
+        EXPECT((position(session, 10) - Vec3{258, 300, 0}).length() < 1e-6);
+        EXPECT((position(session, 11) - Vec3{242, 300, 0}).length() < 1e-6);
+        expectGap(session, 10, 11);
+    };
+    run(game, 60);
+    onShort(game);
+    Room room = makeRoom();
+    room.spawn = {150, 200, 0};
+    room.spawnYaw = 0;
+    Sandbox resumed(room);
+    EXPECT(resumed.load(game.save()));
+    onShort(resumed);
+    EXPECT(!resumed.store(2)); // The separate floor track is occupied.
+    EXPECT(resumed.network().links().size() == 2);
+
+    // Move just the arch to a clear part of the floor, then put it back.
+    resumed.look(0, -35);
+    EXPECT(resumed.retrieve("tower", towerId) && resumed.place());
+    EXPECT((object(resumed, towerId).pose.pos - object(resumed, 2).pose.pos).length() > 50);
+    EXPECT(close(object(resumed, towerId).pose.pos.z, 0));
+    onShort(resumed);
+    resumed.undo();
+    EXPECT((object(resumed, towerId).pose.pos - object(resumed, 2).pose.pos).length() < 1e-6);
+    EXPECT(resumed.store(towerId));
+    EXPECT(resumed.load(resumed.save()));
+    EXPECT(!resumed.layout().get(towerId) && resumed.network().links().size() == 2);
+    onShort(resumed);
+    run(resumed, 30);
+    EXPECT(object(resumed, 10).at.id == 3 && object(resumed, 11).at.id == 2);
+    EXPECT(!resumed.store(2)); // The carriage is still on the short straight.
+    run(resumed, 30);
+    EXPECT(object(resumed, 11).at.id == 3);
+    EXPECT(resumed.operate(10));
+    resumed.press("x");
+    EXPECT(resumed.operate(10));
+    run(resumed, 60);
+    onShort(resumed);
+    run(resumed, 60);
+    EXPECT(object(resumed, 10).at.id == 1 && object(resumed, 11).at.id == 1);
+    EXPECT(close(position(resumed, 10).x, 231));
+    expectGap(resumed, 10, 11);
+}
+
+Layout crossingLayout(const std::string& key) {
+    auto layout = throughTrack(key);
+    layout.objects.emplace(4, Object{4, "long", {{250, 250, railRise}, 90}});
+    layout.objects.emplace(5, Object{5, "long", {{250, 310, railRise}, 90}});
+    layout.objects.emplace(11, Object{11, "engine"});
+    layout.objects.at(10).at = {1, 0, 23, 1};
+    layout.objects.at(11).at = {4, 0, 23, 1};
+    return layout;
+}
+
+void separatedTraffic(const Layout& layout, Id upperTrack, int upperPath, Id upperExit) {
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(game.operate(10) && game.operate(11));
+    run(game, 60); // Both engines travel 27 cm to the same XY position.
+    auto atCenter = [upperTrack, upperPath](const Sandbox& session) {
+        for (int level : {0, 1}) {
+            const auto& engine = object(session, 10 + level);
+            EXPECT(engine.running && engine.at.id == (level ? upperTrack : 2));
+            EXPECT(engine.at.path == (level ? upperPath : 0));
+            EXPECT((position(session, engine.id) - Vec3{250, 300, level * railRise}).length() < 1e-6);
+        }
+    };
+    atCenter(game);
+    EXPECT(!game.store(upperTrack));
+    EXPECT(!game.retrieve(object(game, upperTrack).key, upperTrack));
+    Sandbox resumed;
+    EXPECT(resumed.load(game.save()));
+    atCenter(resumed);
+    run(resumed, 60);
+    EXPECT(object(resumed, 10).at.id == 3 && object(resumed, 11).at.id == upperExit);
+    for (Id id : {10, 11}) {
+        EXPECT(resumed.operate(id));
+        resumed.press("x");
+        EXPECT(resumed.operate(id));
+    }
+    run(resumed, 60);
+    atCenter(resumed);
+    run(resumed, 60);
+    EXPECT(object(resumed, 10).at.id == 1 && object(resumed, 11).at.id == layout.objects.at(11).at.id);
+    EXPECT(close(object(resumed, 10).at.distance, 23) && close(object(resumed, 11).at.distance, 23));
+}
+
+void towerCrossing() {
+    auto layout = crossingLayout("tower");
+    layout.objects.emplace(6, Object{6, "long", {{200, 300, railRise}, 0}});
+    layout.objects.emplace(7, Object{7, "long", {{260, 300, railRise}, 0}});
+    separatedTraffic(layout, towerId, 0, 5);
+    layout.objects.at(11).at = {6, 0, 23, 1};
+    separatedTraffic(layout, towerId, 1, 7);
+
+    // A train parked at the upper crossing blocks the perpendicular approach
+    // while the floor train passes freely underneath both.
+    layout.objects.emplace(12, Object{12, "engine"});
+    layout.objects.at(12).at = {towerId, 0, 10, 1};
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(game.operate(10) && game.operate(11));
+    run(game, 60);
+    EXPECT(object(game, 10).running && close(position(game, 10).x, 250));
+    EXPECT(!object(game, 11).running && object(game, 11).at.id == 6);
+    const auto gap = (position(game, 11) - position(game, 12)).length();
+    EXPECT(gap >= 14.5 && gap < 15);
+    EXPECT(game.operate(12));
+    run(game, 60);
+    EXPECT(object(game, 12).at.id == 5 && game.operate(11));
+    run(game, 60);
+    EXPECT(object(game, 11).running && object(game, 11).at.id == 7);
+}
+
+void hillCrossing() {
+    auto layout = crossingLayout("hill.straight");
+    separatedTraffic(layout, 2, 1, 5);
+    Sandbox game;
+
+    // Aim down the lower tunnel with a parked train directly overhead.
+    Room room = makeRoom();
+    room.spawn = {210, 300, 0};
+    room.spawnYaw = 0;
+    Sandbox building(room);
+    layout.objects.at(11).at = {2, 1, 10, 1};
+    seed(building, layout);
+    building.press("b");
+    for (int i = 0; i < 3; ++i) {
+        building.tick(.25, {0, 0, -1});
+    }
+    const auto camera = building.camera();
+    building.look(0, deg(std::atan2(-camera.pos.z, 40.)) - camera.pitch);
+    EXPECT(building.retrieve("engine", 10) && building.place());
+    EXPECT(object(building, 10).at.id == 2 && object(building, 10).at.path == 0);
+    EXPECT(building.retrieve("car") && !building.preview().valid);
+
+    // The upper carriage is directly above the lower motor's coupling point.
+    // It should neither change levels nor block a carriage on the correct track.
+    layout.objects.at(10).at = {3, 0, 6, 1};
+    layout.objects.at(11).key = "car";
+    seed(game, layout);
+    EXPECT(!game.couple(11));
+    layout.objects.emplace(12, Object{12, "car"});
+    layout.objects.at(12).at = {2, 0, 10, 1};
+    seed(game, layout);
+    EXPECT(game.couple(12));
+    expectGap(game, 10, 12);
+    EXPECT(!object(game, 11).parent && object(game, 11).at.path == 1);
+}
+
+void invalidSaves() {
+    Sandbox game;
+    seed(game, parallelLines());
+    const auto original = game.save();
+    auto reject = [&](const Layout& layout) {
+        EXPECT(!game.load(encodeLayout(layout, layout.network())));
+        EXPECT(game.save() == original);
+    };
+    auto bad = parallelLines();
+    bad.objects.at(10).at.id = 900;
+    reject(bad);
+    bad = parallelLines();
+    bad.objects.at(12).parent = 13;
+    bad.objects.at(13).parent = 12;
+    reject(bad);
+    bad = parallelLines();
+    bad.objects.at(12).parent = 10;
+    bad.objects.at(13).parent = 10;
+    reject(bad);
+    bad = parallelLines();
+    bad.objects.at(10).stored = true;
+    bad.objects.at(10).running = true;
+    reject(bad);
+    bad = parallelLines();
+    bad.objects.at(2).stored = true;
+    reject(bad);
+    bad = parallelLines();
+    const auto stale = bad.network();
+    bad.objects.at(6).pose.pos.x += .5;
+    EXPECT(!game.load(encodeLayout(bad, stale)) && game.save() == original);
+}
+
+void catalogueVehicles() {
+    auto room = makeRoom();
+    room.items.push_back({"local.shunter", "Shunter", "trains", vehicleShapes(true), VehicleRole::Engine});
+    room.items.push_back({"local.van", "Van", "trains", vehicleShapes(false), VehicleRole::Carriage});
+    auto initial = parallelLines();
+    initial.objects.at(10).key = "local.shunter";
+    initial.objects.at(12).key = "local.van";
+    Sandbox game(room);
+    seed(game, initial);
+    EXPECT(game.couple(10) && game.operate(10));
+    run(game, 40);
+    expectGap(game, 10, 12);
+    Sandbox fresh(room);
+    EXPECT(fresh.load(game.save()));
+    EXPECT(object(fresh, 10).running && object(fresh, 12).carriage());
+    Sandbox withoutCollection;
+    EXPECT(!withoutCollection.load(game.save()));
+}
+
+void bufferClearance() {
+    Sandbox game;
+    auto layout = parallelLines();
+    layout.objects.at(11).at = {3, 0, 10, -1};
+    seed(game, layout);
+    EXPECT(game.operate(10) && game.operate(11));
+    run(game, 100);
+    EXPECT(!object(game, 10).running && !object(game, 11).running);
+    EXPECT((position(game, 10) - position(game, 11)).length() >= 14.5);
+    game.press("x");
+    game.press("t");
+    run(game, 10);
+    EXPECT(object(game, 11).running);
+}
+} // namespace
+
+int main() {
+    multipleTrains();
+    detachmentAndStorage();
+    switches();
+    reversingAcrossPoints();
+    elevatedRoute();
+    clockTower();
+    towerCrossing();
+    hillCrossing();
+    bufferClearance();
+    catalogueVehicles();
+    invalidSaves();
+    std::cout << "Vehicle integration tests passed\n";
+    return 0;
+}

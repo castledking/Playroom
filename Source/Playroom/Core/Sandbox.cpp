@@ -1,0 +1,645 @@
+#include "Sandbox.h"
+
+namespace play {
+namespace {
+void vehiclePose(Object& o, double& pitch, const Graph& graph) {
+    const auto s = graph.sample(o.at);
+    o.pose = {s.pos + Vec3{0, 0, railTop}, deg(std::atan2(s.tangent.y, s.tangent.x))};
+    pitch = deg(std::asin(std::clamp(s.tangent.z, -1., 1.)));
+}
+} // namespace
+
+Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), openLimit(room.openYaw) {
+    view = {feet + Vec3{0, 0, 159}, room.spawnYaw, -10};
+    auto add = [this](Item item) {
+        Vec3 low{1e6, 1e6, 1e6}, high{-1e6, -1e6, -1e6};
+        for (const auto& s : item.shapes) {
+            const double r = s.size.length() * .5;
+            low = {std::min(low.x, s.center.x - r), std::min(low.y, s.center.y - r),
+                   std::min(low.z, s.center.z - r)};
+            high = {std::max(high.x, s.center.x + r), std::max(high.y, s.center.y + r),
+                    std::max(high.z, s.center.z + r)};
+        }
+        bounds[item.key] = {(low + high) * .5, high - low};
+        catalogue.emplace(item.key, std::move(item));
+    };
+    for (auto& item : room.items) {
+        add(std::move(item));
+    }
+    for (const auto& seed : room.objects) {
+        if (!catalogue.count(seed.key) || catalogue.at(seed.key).role != VehicleRole::None) {
+            continue;
+        }
+        Id id = state.next++;
+        state.objects.emplace(id, Object{id, seed.key, seed.pose});
+    }
+    const std::map<std::string, std::string> labels{{"short", "Short straight  /  20 cm"},
+                                                    {"long", "Long straight  /  40 cm"},
+                                                    {"curve", "Curve  /  45 degrees, R40"},
+                                                    {"left", "Left switch"},
+                                                    {"right", "Right switch"},
+                                                    {"incline", "Incline"},
+                                                    {"stop", "End stop"},
+                                                    {"crossing", "Crossing  /  40 cm"},
+                                                    {"crossing.compact", "Compact crossing  /  20 cm"},
+                                                    {"bridge", "Bridge"},
+                                                    {"station", "Station"},
+                                                    {"half", "Half straight  /  10 cm"},
+                                                    {"tower", "Double tower  /  Clock tower"},
+                                                    {"bridge.red", "Red suspension bridge"},
+                                                    {"bridge.blue", "Blue suspension bridge"},
+                                                    {"incline.left", "Incline  /  Curved left"},
+                                                    {"incline.right", "Incline  /  Curved right"},
+                                                    {"hill.straight", "Tunnel hill  /  Straight"},
+                                                    {"hill.curve", "Tunnel hill  /  Curved"},
+                                                    {"incline.mountain", "Mountain incline"},
+                                                    {"mountain", "Mountain"}};
+    for (const auto& [key, def] : rails()) {
+        const bool structure = isBridge(key) || key == "station" || isIncline(key) || tunnelHill(key) ||
+                               key == "tower" || key == "mountain";
+        const auto family = railFamily(key);
+        const bool onePerLayout = key == "tower" || key == "mountain" || family == "incline.mountain";
+        std::string label = labels.count(family) ? labels.at(family)
+                           : (room.railLabels.count(key) ? room.railLabels.at(key) : key);
+        if (family != key) {
+            label = "Legacy R38  /  " + (family == "curve" ? std::string("Curve  /  45 degrees") : label);
+        }
+        add({key, label,
+             structure ? "structures" : "track", trackShapes(key, 0), VehicleRole::None, onePerLayout});
+        if (isBridge(key)) {
+            auto& models = bridgeModels[key];
+            for (unsigned mask = 0; mask < models.size(); ++mask) {
+                models[mask] = trackShapes(key, 0, true, mask);
+            }
+        } else if (def.switchPort >= 0) {
+            branches[key] = trackShapes(key, 1);
+        } else if (hasRaisedVariant(key)) {
+            guarded[key] = trackShapes(key, 0, true);
+        }
+    }
+    add({"support", "Elevated support", "structures", supportShapes()});
+    add({"strut", "Strut  /  Two legs, 12 cm", "structures", strutShapes()});
+    add({"engine", "Motor locomotive", "trains", vehicleShapes(true), VehicleRole::Engine});
+    add({"car", "Passenger carriage", "trains", vehicleShapes(false), VehicleRole::Carriage});
+    notice("Welcome home     /     Find the low door on the right     /     H  controls");
+}
+
+Object* Sandbox::active(Id id) {
+    return state.get(id) ? &state.objects.at(id) : nullptr;
+}
+
+// Inventory is derived from the layout so undo, redo and load need no stock counter.
+const Object* Sandbox::limitedPiece(const std::string& key) const {
+    if (!catalogue.at(key).onePerLayout) {
+        return nullptr;
+    }
+    const Object* stored = nullptr;
+    for (const auto& [id, item] : state.objects) {
+        if (railFamily(item.key) == railFamily(key)) {
+            if (!item.stored) {
+                return &item;
+            }
+            stored = &item;
+        }
+    }
+    return stored;
+}
+
+bool Sandbox::resolveStock(const std::string& key, Id& id) {
+    if (const Object* piece = limitedPiece(key)) {
+        if (!piece->stored && !state.get(id)) {
+            notice(catalogue.at(key).label + "  is already in the room");
+            return false;
+        }
+        if (!id) {
+            id = piece->id;
+        }
+    }
+    return true;
+}
+
+const Shapes& Sandbox::shapes(const Object& o) const {
+    if (o.pose.pos.z >= railRise - .001) {
+        if (isBridge(o.key)) {
+            // Older layouts can already have a loose strut at a bearing.
+            // Keep it selectable and show the integral legs only where needed.
+            unsigned mask = 0;
+            const auto bearings = bridgeBearings(o.key, rails().at(o.key).paths.front().length);
+            for (unsigned i = 0; i < bearings.size(); ++i) {
+                const Vec3 foot = o.pose.world({bearings[i], 0, -railRise});
+                if (std::none_of(struts.begin(), struts.end(), [&](Pose p) {
+                        return std::abs(p.pos.z - foot.z) < .001 &&
+                               std::hypot(p.pos.x - foot.x, p.pos.y - foot.y) < 3.5;
+                    })) {
+                    mask |= 1u << i;
+                }
+            }
+            return bridgeModels.at(o.key)[mask];
+        }
+        if (const auto it = guarded.find(o.key); it != guarded.end()) {
+            return it->second;
+        }
+    }
+    if (o.branch && branches.count(o.key)) {
+        return branches.at(o.key);
+    }
+    return catalogue.at(o.key).shapes;
+}
+Part Sandbox::part(const Object& o) const {
+    Part result{o.id, o.pose, &shapes(o)};
+    if (o.rail()) {
+        result.rail = &rails().at(o.key);
+        result.branch = o.branch;
+    }
+    result.model = o.branch ? o.key + ".branch" : o.key;
+    if (o.vehicle()) {
+        Object copy = o;
+        vehiclePose(copy, result.pitch, graph);
+        result.pose = copy.pose;
+        result.moving = true;
+    }
+    return result;
+}
+void Sandbox::notice(const std::string& message) {
+    toast = message;
+    toastTime = 3.2;
+}
+void Sandbox::checkpoint() {
+    if (history.size() >= 64) {
+        history.pop_front();
+    }
+    history.push_back(state);
+    future.clear();
+}
+void Sandbox::clearHand() {
+    const bool returning = ghost.object.id != 0;
+    ghost = {};
+    reach = raise = spin = 0;
+    nudge = {};
+    magnet = true;
+    ++revision;
+    if (returning && !canStand(feet, crouched ? 108 : 174, doorYaw)) {
+        feet = room.spawn;
+        if (!fly) {
+            view.pos = feet + Vec3{0, 0, crouched ? 94. : 159.};
+        }
+    }
+}
+void Sandbox::rebuild(Id newTrack) {
+    graph = state.network();
+    struts.clear();
+    for (auto& [id, o] : state.objects) {
+        if (!o.stored && o.strut()) {
+            // A lower line added after its supports turns their openings
+            // in the same edit. Loading and undo preserve the original poses.
+            if (newTrack) {
+                faceUnderpass(o.pose, newTrack);
+            }
+            struts.push_back(o.pose);
+        }
+    }
+    // Keep the previous stop when an existing layout uses the space
+    // where the open leaf would now fold back against the wall.
+    constexpr double oldStop = 114;
+    openLimit = room.openYaw;
+    const Pose door{room.hinge, room.openYaw};
+    if (openLimit > oldStop && !room.door.empty()) {
+        const auto& leaf = room.door.front();
+        for (const auto& [id, o] : state.objects) {
+            if (o.stored || o.vehicle()) {
+                continue;
+            }
+            const auto& box = bounds.at(o.key);
+            if ((o.pose.world(box.center) - door.world(leaf.center)).length() <=
+                    (box.size.length() + leaf.size.length()) * .5 &&
+                overlapsSolid(o.pose, shapes(o), door, room.door)) {
+                openLimit = oldStop;
+                break;
+            }
+        }
+    }
+    ++revision;
+    if (!state.get(selected)) {
+        selected = 0;
+        watch = 0;
+    }
+    if (!state.get(lastTrack)) {
+        lastTrack = 0;
+    }
+    if (holding()) {
+        project();
+    }
+}
+void Sandbox::undo(bool redo) {
+    auto& src = redo ? future : history;
+    auto& dst = redo ? history : future;
+    if (src.empty()) {
+        notice(redo ? "Nothing to redo" : "Nothing to undo");
+        return;
+    }
+    clearHand();
+    dst.push_back(std::move(state));
+    state = std::move(src.back());
+    src.pop_back();
+    rebuild();
+    if (!canStand(feet, crouched ? 108 : 174, doorYaw)) {
+        feet = room.spawn;
+        view.pos = feet + Vec3{0, 0, 159};
+    }
+    notice(redo ? "Change restored" : "Change undone");
+}
+bool Sandbox::load(const std::vector<uint8_t>& bytes) {
+    auto loaded = decodeLayout(bytes, catalogue);
+    if (!loaded) {
+        notice("Cannot read this layout");
+        return false;
+    }
+    // Check the complete candidate before changing the live graph, selection or
+    // undo history. Vehicles are anchored to tracks validated by the decoder.
+    const Id firstNew = loaded->next;
+    const auto moved = loaded->adaptToRoom(room);
+    const Pose door{room.hinge, loaded->open ? room.openYaw : 0};
+    const bool movedDoor =
+        std::any_of(moved.begin(), moved.end(), [&](Id id) { return loaded->objects.at(id).bin(); });
+    // The bridge envelope must be independent of any loose trestles in the outgoing session.
+    auto envelope = [&](const Object& o) -> const Shapes& {
+        return isBridge(o.key) && o.pose.pos.z >= railRise - .001 ? bridgeModels.at(o.key)[3] : shapes(o);
+    };
+    // New furnishings are optional. Leave the phone in storage when the
+    // player already has something at its proposed spot on the ledge.
+    if (loaded->next > firstNew) {
+        auto& phone = loaded->objects.at(firstNew);
+        phone.stored =
+            !fitsRoom(phone) || std::any_of(loaded->objects.begin(), loaded->objects.end(), [&](const auto& pair) {
+                const auto& item = pair.second;
+                return item.id != firstNew && !item.stored && !item.vehicle() &&
+                       overlapsSolid(item.pose, envelope(item), phone.pose, shapes(phone));
+            });
+    }
+    for (const auto& [id, o] : loaded->objects) {
+        if (o.stored || o.vehicle()) {
+            continue;
+        }
+        if (!fitsRoom(o)) {
+            notice("Layout unchanged   /   " + catalogue.at(o.key).label + " does not fit this room");
+            return false;
+        }
+        if (moved.empty()) {
+            continue;
+        }
+        const auto& model = envelope(o);
+        if (movedDoor && overlapsSolid(o.pose, model, door, room.door)) {
+            notice("Layout unchanged   /   Blocked cupboard door");
+            return false;
+        }
+        // Only new furniture placements need item-vs-item checks. Replaying
+        // normal placement on every rail could disturb existing junctions.
+        for (Id other : moved) {
+            const auto& item = loaded->objects.at(other);
+            if (other != id && overlapsSolid(o.pose, model, item.pose, shapes(item))) {
+                notice("Layout unchanged   /   Blocked space for " + catalogue.at(item.key).label);
+                return false;
+            }
+        }
+    }
+    state = std::move(*loaded);
+    panel = Panel::None;
+    watch = selected = lastTrack = 0;
+    clearHand();
+    history.clear();
+    future.clear();
+    rebuild();
+    doorYaw = state.open ? openLimit : 0;
+    fly = crouched = false;
+    feet = room.spawn;
+    view = {feet + Vec3{0, 0, 159}, room.spawnYaw, -10};
+    notice(moved.empty() && state.next == firstNew ? "Layout restored"
+                                                   : "Layout restored   /   Room furnishings updated");
+    return true;
+}
+
+bool Sandbox::occupied(Id id) const {
+    for (const auto& [other, o] : state.objects) {
+        if (!o.stored && o.vehicle() && o.at.id == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Sandbox::store(Id id) {
+    Object* o = active(id);
+    if (!o) {
+        return false;
+    }
+    if (o->rail() && occupied(id)) {
+        notice("Move the train off this track first");
+        return false;
+    }
+    checkpoint();
+    o->running = false;
+    o->stored = true;
+    o->parent = 0;
+    if (!o->vehicle() && !o->rail()) {
+        settleAbove(*o);
+    }
+    for (auto& [key, child] : state.objects) {
+        if (child.parent && !engineFor(key)) {
+            child.parent = 0;
+        }
+    }
+    clearHand();
+    rebuild();
+    notice("Returned to storage     /     L  restore items");
+    return true;
+}
+
+Object* Sandbox::engineFor(Id id) {
+    Object* o = active(id);
+    while (o && o->parent) {
+        o = active(o->parent);
+    }
+    return o && o->motor() ? o : nullptr;
+}
+
+bool Sandbox::operate(Id id) {
+    if (id == -1) {
+        checkpoint();
+        state.open = !state.open;
+        notice(state.open ? "C  crouch to enter the toy cupboard" : "Closing the cupboard");
+        return true;
+    }
+    Object* o = active(id);
+    if (!o) {
+        return false;
+    }
+    selected = id;
+    if (o->bin()) {
+        menu(Panel::Catalogue, o->key == "bin.misc" ? "" : o->key.substr(4));
+        return true;
+    }
+    if (branches.count(o->key)) {
+        if (occupied(id)) {
+            notice("Wait for the train to clear the switch");
+            return false;
+        }
+        checkpoint();
+        o->branch = 1 - o->branch;
+        rebuild();
+        notice(o->branch ? "Points set to branch" : "Points set straight");
+        return true;
+    }
+    if (o->carriage()) {
+        return couple(id);
+    }
+    if (auto* engine = engineFor(id)) {
+        engine->running = !engine->running;
+        selected = engine->id;
+        notice(engine->running ? "Motor on     /     X  reverse     V  camera" : "Motor stopped");
+        return true;
+    }
+    return retrieve(o->key, id);
+}
+
+bool Sandbox::couple(Id id) {
+    Object* picked = active(id);
+    if (!picked || !picked->vehicle()) {
+        return false;
+    }
+    std::map<Id, Id> next;
+    for (const auto& [k, o] : state.objects) {
+        if (o.parent) {
+            next[o.parent] = k;
+        }
+    }
+    auto detach = [&](Id first) {
+        checkpoint();
+        for (Id i = first; i; i = next[i]) {
+            state.objects.at(i).parent = 0;
+        }
+        notice("Carriage released");
+        return true;
+    };
+    if (picked->parent) {
+        return detach(id);
+    }
+    double best = 46;
+    Id match = 0, tail = 0;
+    Cursor seat{};
+    for (const auto& [k, motor] : state.objects) {
+        if (motor.stored || !motor.motor() || (picked->motor() && k != id)) {
+            continue;
+        }
+        Id end = k;
+        while (next[end]) {
+            end = next[end];
+        }
+        Cursor behind = state.objects.at(end).at;
+        if (!graph.advance(behind, -16)) {
+            continue;
+        }
+        const Vec3 target = graph.sample(behind).pos;
+        bool clear = true;
+        for (const auto& [vid, v] : state.objects) {
+            if (v.stored || !v.motor()) {
+                continue;
+            }
+            const Vec3 pos = graph.sample(v.at).pos;
+            if (sameTrainLevel(pos, target) && (pos - target).length() < 14) {
+                clear = false;
+            }
+        }
+        if (!clear) {
+            continue;
+        }
+        for (const auto& [cid, car] : state.objects) {
+            if (car.stored || !car.carriage() || car.parent || (!picked->motor() && cid != id)) {
+                continue;
+            }
+            const Vec3 pos = graph.sample(car.at).pos;
+            const double gap = (pos - target).length();
+            if (sameTrainLevel(pos, target) && gap < best) {
+                best = gap;
+                match = cid;
+                tail = end;
+                seat = behind;
+            }
+        }
+    }
+    if (!match && picked->motor() && next[id]) {
+        Id end = id;
+        while (next[end]) {
+            end = next[end];
+        }
+        return detach(end);
+    }
+    if (!match) {
+        notice("Place a carriage close behind the locomotive");
+        return false;
+    }
+    const Vec3 target = graph.sample(seat).pos;
+    for (const auto& [vid, v] : state.objects) {
+        if (vid == match || v.stored || !v.vehicle()) {
+            continue;
+        }
+        const Vec3 pos = graph.sample(v.at).pos;
+        if (sameTrainLevel(pos, target) && (pos - target).length() < 14) {
+            notice("No room behind this train");
+            return false;
+        }
+    }
+    checkpoint();
+    auto& car = state.objects.at(match);
+    car.parent = tail;
+    car.at = seat;
+    notice("Carriage coupled");
+    return true;
+}
+
+void Sandbox::animate(double seconds) {
+    const double target = state.open ? openLimit : 0;
+    if (doorYaw != target) {
+        const double next = doorYaw + std::clamp(target - doorYaw, -seconds * 115, seconds * 115);
+        if (canStand(feet, crouched ? 108 : 174, next)) {
+            doorYaw = next;
+        }
+    }
+    if (holding() && ghost.object.id) {
+        return;
+    }
+    // Advance the whole consist atomically. At an open end the train stays
+    // together, including when a carriage leads while backing up.
+    std::map<Id, Id> next;
+    std::vector<const Object*> rollingStock;
+    for (const auto& [id, o] : state.objects) {
+        if (o.parent) {
+            next[o.parent] = id;
+        }
+        if (!o.stored && o.vehicle()) {
+            rollingStock.push_back(&o);
+        }
+    }
+    std::vector<std::pair<Id, Cursor>> positions;
+    for (auto& [id, motor] : state.objects) {
+        if (!motor.running || motor.stored) {
+            continue;
+        }
+        const double step = motor.speed * seconds;
+        bool ok = true, blocked = false;
+        positions.clear();
+        for (Id k = id; k; k = next[k]) {
+            const Object& vehicle = state.objects.at(k);
+            // A reversal on the points must retrace the adjacent car's
+            // occupied path even if the points face the other branch.
+            const Id ahead = step > 0 ? vehicle.parent : next[k];
+            const Cursor* guide = ahead ? &state.objects.at(ahead).at : nullptr;
+            Cursor probe = vehicle.at;
+            if (!graph.advance(probe, step, guide)) {
+                ok = false;
+                break;
+            }
+            // Kinematic buffer stop. A separated train can back away immediately.
+            const Vec3 proposed = graph.sample(probe).pos;
+            for (const auto* other : rollingStock) {
+                if (other->id == k || engineFor(other->id) == &motor) {
+                    continue;
+                }
+                const Vec3 there = graph.sample(other->at).pos;
+                const double gap = (there - proposed).length();
+                if (sameTrainLevel(there, proposed) && gap < 14.5 &&
+                    gap < (there - graph.sample(vehicle.at).pos).length()) {
+                    blocked = true;
+                    ok = false;
+                    break;
+                }
+            }
+            if (blocked) {
+                break;
+            }
+            positions.emplace_back(k, probe);
+        }
+        if (ok) {
+            for (const auto& [k, at] : positions) {
+                state.objects.at(k).at = at;
+            }
+        } else {
+            motor.running = false;
+            notice(blocked ? "Train ahead     /     Stop or reverse"
+                           : "End of line     /     X  reverse     T  restart");
+        }
+    }
+}
+
+Camera Sandbox::camera() const {
+    if (!watch || !state.get(selected)) {
+        return view;
+    }
+    const auto& o = state.objects.at(selected);
+    if (!o.vehicle()) {
+        return view;
+    }
+    const auto p = part(o);
+    if (watch == 2) {
+        return {p.pose.world({5, 0, 10}), p.pose.yaw, p.pitch - 8, 92};
+    }
+    const Vec3 at = p.pose.pos + Vec3{0, 0, 5};
+    const Vec3 offset = Vec3{-53, 17, 36}.rotated(p.pose.yaw);
+    const Hit wall = trace(at, offset.unit(), selected, true);
+    return {at + offset.unit() * std::clamp(wall.distance - 2., 5., offset.length()), p.pose.yaw - 17.8, -33, 80};
+}
+
+void Sandbox::look(double yawDelta, double pitchDelta) {
+    if (watch || panel != Panel::None) {
+        return;
+    }
+    view.yaw = std::remainder(view.yaw + yawDelta, 360.);
+    view.pitch = std::clamp(view.pitch + pitchDelta, -89.5, 87.);
+    if (holding()) {
+        project();
+    }
+}
+
+void Sandbox::tick(double seconds, Motion motion) {
+    seconds = std::clamp(seconds, 0., .25);
+    toastTime -= seconds;
+    if (panel != Panel::None) {
+        return;
+    }
+    while (seconds > 0) {
+        const double dt = std::min(seconds, 1. / 60.);
+        if (!watch) {
+            movePlayer(dt, motion);
+        }
+        animate(dt);
+        seconds -= dt;
+    }
+    if (holding()) {
+        project();
+    }
+}
+
+Frame Sandbox::frame(double aspect) const {
+    Frame out;
+    out.camera = camera();
+    out.revision = revision;
+    out.parts.push_back({0, {}, &room.shell});
+    out.parts.push_back({-1, {room.hinge, doorYaw}, &room.door, 0, true, true});
+    for (const auto& [id, o] : state.objects) {
+        if (!o.stored && id != ghost.object.id) {
+            out.parts.push_back(part(o));
+        }
+    }
+    if (holding()) {
+        Part preview{-2, ghost.object.pose, &shapes(ghost.object), ghost.pitch, ghost.valid, true};
+        if (ghost.object.rail()) {
+            preview.rail = &rails().at(ghost.object.key);
+            preview.branch = ghost.object.branch;
+        }
+        out.parts.push_back(preview);
+    }
+    const double ratio = std::isfinite(aspect) && aspect > 0 ? aspect : 16. / 9;
+    const double scale = hudScale(ratio, 1.);
+    hud(out, ratio / scale, 1. / scale);
+    return out;
+}
+} // namespace play

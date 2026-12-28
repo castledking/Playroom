@@ -1,0 +1,132 @@
+# Implementation decisions
+
+## The session owns the layout
+
+A `play::Sandbox` coordinates a single local session. The Unreal pawn owns the session, receives Enhanced Input commands and updates its camera. `APlayroomHUD` draws the interface, `UPlayroomScene` presents the meshes and lights, and `UPlayroomSave` stores the binary layout. The optional SDL playtest client calls the same C++ methods through a separate SDL, OpenGL and file adapter. Its purpose is repeatable development on machines without the editor.
+
+| Area | Where to make a change |
+| --- | --- |
+| Room dimensions, furniture, cupboard | [Room.cpp](../Source/Playroom/Core/Room.cpp), [DefaultGame.ini](../Config/DefaultGame.ini) |
+| Selection, walking, placement, floor and stacking | [Placement.cpp](../Source/Playroom/Core/Placement.cpp) |
+| Input commands, contextual menus and catalogue search | [Interface.cpp](../Source/Playroom/Core/Interface.cpp) |
+| Title, pause, save and load menus | [GameMenu.cpp](../Source/Playroom/Core/GameMenu.cpp) |
+| HUD layout, hit regions and rendering | [Hud.cpp](../Source/Playroom/Core/Hud.cpp), [PlayroomHUD.cpp](../Source/Playroom/Runtime/PlayroomHUD.cpp) |
+| Toy miniatures | [ItemIcon.cpp](../Source/Playroom/Core/ItemIcon.cpp) |
+| Session history, coupling, simulation and cameras | [Sandbox.cpp](../Source/Playroom/Core/Sandbox.cpp) |
+| Rail definitions, spline sampling, adjacency, snapping | [Rail.cpp](../Source/Playroom/Core/Rail.cpp) |
+| Track profile and Unreal mesh generation | [Rail.h](../Source/Playroom/Core/Rail.h), [TrackMesh.cpp](../Source/Playroom/Core/TrackMesh.cpp), [TrackSurface.cpp](../Source/Playroom/Runtime/TrackSurface.cpp) |
+| Toy shapes and model pivots | [Toys.cpp](../Source/Playroom/Core/Toys.cpp) |
+| Tunnel embankments and summit scenery | [TunnelHill.cpp](../Source/Playroom/Core/TunnelHill.cpp), [Mountain.cpp](../Source/Playroom/Core/Mountain.cpp) |
+| Persistence and validation | [Layout.cpp](../Source/Playroom/Core/Layout.cpp) |
+| Unreal entry points and Blueprint calls | [PlayroomGame.h](../Source/Playroom/Runtime/PlayroomGame.h) |
+| Artist-defined pieces | [PlayroomContent.h](../Source/Playroom/Runtime/PlayroomContent.h) |
+| Instancing and mesh overrides | [PlayroomScene.cpp](../Source/Playroom/Runtime/PlayroomScene.cpp) |
+
+Every placed or stored object has a stable integer ID and a catalogue key. The renderer borrows immutable shape recipes for the current frame. Furniture, toys and track beds use a common edit and selection path. Current rolling stock uses a motor or carriage archetype. New behaviours such as a road vehicle need a simulation adapter. No racing, AI, networking or possession code runs today.
+
+The HUD uses a 900-unit reference height with at least 1,000 units across. Both renderers use the same logical bounds as the menu's pointer targets. Unreal measures the runtime typeface at the viewport's pixel size, fits each label within its bounds and draws at integral coordinates. The pawn releases pointer capture while menus are open. Only pointer movement or a click replaces a keyboard selection.
+
+Each tote card borrows a catalogue item. Its miniature uses the shape recipe and sampled track mesh, including the support piers on bridges. Renderers cache the transparent result by item key and size. A custom mesh override still needs a representative shape recipe for its miniature.
+
+An item marked `onePerLayout` has one available copy until placed. The tower, Mountain and Mountain incline use this flag. Retrieval and commit both check the current layout, so automatic extension obeys the same limit as the catalogue. A stored copy keeps its ID. Undo, redo and load restore availability from the objects. Existing layouts with multiple copies keep them and cannot add more while any are in use.
+
+There is one local player per room. An Unreal network implementation should separate the world's authoritative session from the local pawn, replicate edit commands and route state, and keep the camera and menu local. The current bounded snapshot history is for single-player editing.
+
+## Coordinates and replacement art
+
+All lengths use centimetres. X points into the room, Y to the right, Z up. Positive yaw turns towards Y. The floor plane is Z zero. The [floor plan](Screenshots/SplitEntryPlan.png) and [cutaway](Screenshots/SplitEntryCutaway.png) show the default shape and furniture arrangement. All measurements are provisional.
+
+The Unreal pawn reads the following settings from [DefaultGame.ini](../Config/DefaultGame.ini). The same fields are editable on a Blueprint subclass. [RoomOptions](../Source/Playroom/Core/Shapes.h) provides the portable defaults. Rebuild the package after changing the project configuration.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `RoomSize` | 724 × 840 × 260 | Overall depth, full rear width and flat ceiling height |
+| `RecessSize` | 224 × 310 | Depth along X and amount removed from the right along Y |
+| `ClosetSize` | 204 × 230 × 159 | Width of the tote bay, depth including the doorway and clear height under the landing. The side aisle extends to the outside stair wall. |
+| `StairSlopeDegrees` | 45 | Angle of the underside of the upper flight from horizontal |
+
+The six corners in floor order are (0, 0), (724, 0), (724, 840), (224, 840), (224, 530) and (0, 530). Two coplanar slabs carry the maple boards. The entrance is on X = 0 from Y = 10 to 108. Descending the lower staircase faces the player along −Y, with the playroom to the right. The bottom hall is accessible. The stairs, front landing and entrance door beyond it provide architectural context. Stair climbing and the rest of the house are outside the playable area.
+
+The [wall with the phone ledge](Screenshots/SplitEntryLedge.png) is 500 cm long by default. Adjust `RoomSize.X` to move the back wall while leaving the entrance and landing in place. The lower half projects 29 cm into the room. A 32 cm wooden cap has its top at half the ceiling height (130 cm by default). Only a hit on the top surface counts as a shelf. Props can land there, including when their support is removed. The [rotary phone](Screenshots/SplitEntryPhone.png) starts in the middle. The TV and crate face into the room from the corner beside the return. Warm white plaster runs down to 11.5 cm walnut skirting in the playroom. The utility room walls meet the floor without skirting.
+
+The window and daylight share the futon's original centreline. The [jade desk lamp](Screenshots/SplitEntryLamp.png) moves with the writing desk. [JadeLamp.cpp](../Source/Playroom/Runtime/JadeLamp.cpp) builds a single mesh section per desk using Unreal's bundled Procedural Mesh Component plugin. The material reads the glass and bronze tints from vertex colours and the glow and metallic weights from UV0. A simpler shape model handles hit testing, placement previews and the optional SDL client.
+
+The short wall sits at `RoomSize.Y - RecessSize.Y`. The 92 × 138 cm opening centres on X = 112. Above it, the slope rises from Z = 159 at Y = 530 to Z = 260 at Y = 429. Its run is the height difference divided by the tangent of the angle. The other side of X = 224 stays full height.
+
+Inside the closet, the flat ceiling spans the totes and the entire pipe wall, from X = −114 to X = 214. Turn right past the door, then right again into the 104 cm wide space under the descending flight. The lower treads form the ceiling here. Their undersides start at 141.2 cm and drop 17.8 cm every 28 cm toward the hall. Changing the landing height or shortening the available stair run adjusts the treads and placement limits together.
+
+The dry ridge at Y = 530 measures 7.62 cm high and 3.81 cm thick. Movement raises the 21 cm radius walking body over it only when the overhead tread clears the player's head. The player stands 174 cm tall or 108 cm crouched. The lowest part of the alcove fits small objects and the free camera. The door opens to 165° in a clear room and retains its original 114° stop when an object occupies the new resting position.
+
+[Room.cpp](../Source/Playroom/Core/Room.cpp) limits undersized inputs to fit three totes, an entrance and a usable return. The slope, lighting, door, furniture and closet use the resulting dimensions. The minimum overall size is 480 × 540 × 232 cm. The cupboard needs at least 180 cm across, 156 cm deep and 150 cm high. The short wall needs room for the 108 cm entrance and the slope run. Start with a fresh slot when changing dimensions.
+
+Movement, free flight and placement use the same incline. At a given height, the slope excludes a rectangle from the plan. Check the player’s circular footprint or each rotated object part against that rectangle. A track also needs 10.75 cm of headroom for rolling stock, including on ramps. The query for the cursor uses the inclined surface itself. Navigation is kinematic and does not depend on a baked navigation mesh.
+
+Use a Blueprint child of PlayroomPawn to edit the Scene component's **Mesh Overrides**. Keys such as `desk`, `tv`, `curve`, `engine` or `right.branch` replace the committed object's art. Use centimetres and a floor-level origin for furniture, the first socket for tracks and the centre between wheel contacts at wheel-bottom height for vehicles. The collision recipe, translucent preview and route geometry remain independent. Use a Blueprint child of PlayroomGameMode with that pawn as Default Pawn Class and select the game mode in Maps & Modes. The default room requires neither Blueprint.
+
+Shapes provide kinematic collision volumes. Walking uses a swept sequence of short horizontal steps. Selection traces oriented boxes. Placement tests vertical intervals and oriented footprints, then checks the graph for track bed overlap. Bins and furniture can stack. Removing a support under props attempts a vertical settle in the same edit. Loose toys do not tumble or roll under gravity. Door rotation waits if the player or the building camera obstructs it. Small toys can be stepped over.
+
+## Adding catalogue content
+
+In Unreal, create a Data Asset of type PlayroomItem, set a unique stable key and display name, then add the asset to the pawn's **Additional Items** array.
+
+- For a prop, add local box, sphere or cylinder shapes. Enable Solid for the principal collision volumes. Set a category, for example `Toys`. `track`, `trains` and `structures` also identify the physical totes.
+- For rolling stock, set Vehicle to Engine or Carriage. Leave Shapes empty to use the standard dimensions, or supply a local collision recipe. These items appear in the train tote and use the current 16 cm coupling pitch.
+- For a track, specify sockets and one or more cubic paths. The game creates the bed and rails from the sampled paths. Tracks appear in the track tote. The editor adapter passes definitions through the same validator as the portable tests.
+- To make a 30 cm straight, set two sockets at (0, 0, 0) and (30, 0, 0), yaw 180 and 0, both using compatibility `standard`. Use one path from 0 to 1 with control points (10, 0, 0) and (20, 0, 0). Set Travel to Both.
+- End stops use To = -1, a terminal point and a buffer length. A switch has two paths sharing the Switch Socket. Both paths must be at least 18 cm long to keep a preceding car on the points during a reversal. Set Switch Socket to -1 on other tracks.
+- Definitions register on the game thread before session construction. Identical registrations are safe across repeated Play sessions. Restart the editor after changing an existing definition, and use a new key if an old save would become incompatible.
+
+## Route and edit invariants
+
+The graph builds directed path choices over paired sockets. Endpoints connect only at the same XYZ location within 0.001 cm, with matching compatibility and opposing headings within 0.001 degrees. Sockets point outwards. A flat circular bend is sampled directly by distance. Climbs ease to a horizontal tangent at each socket. Curved climbs integrate their 3D speed over 64 intervals with Simpson’s rule. Cubic Data Asset paths and legacy bends keep 64 chord intervals. The motor advances by signed distance and preserves the remainder through each transition.
+
+The placement magnet first measures how close each available socket is to the view ray. Aiming at an elevated exit uses its exact world pose before floor projection or grid rounding. A nearer floor socket can win the aim test. For ordinary placement the magnet considers endpoints up to 13 cm away while avoiding jumps of an entire storey. It computes the candidate's full pose from each compatible socket pair, tests swept track footprints and prefers a valid multiple connection for loop closure. Shift+F uses the opposite socket of the new path. The graph only connects actual endpoints, including on crossings.
+
+Each train holds a cursor with piece ID, path index, distance and facing. Each coupled carriage also has a preceding vehicle ID. Simulation steps last at most 1/60 second. The whole train advances together or stops at an open end. When reversing on a turnout, the adjacent vehicle occupying the points guides the following car. The player can change an unoccupied switch without predefining routes. Close vehicles on the same level use a conservative distance check. This is a buffer stop, with no impact force or derailment.
+
+An edit first creates a proposal. Cancellation retains the original object. Committing an edit updates the graph and the static scene revision. Moving trains, door and preview use separate instance groups. Undo and redo keep up to 64 full layout snapshots. A snapshot includes the train positions at that edit. Entering an object menu or moving an existing object suspends train motion.
+
+### Track profile
+
+The socket plane is the bottom of the bed. All built-in track uses an 8 cm bed, 4.8 cm between rail centres and 1.5 cm from the socket plane to the running surface. Trains, previews and wheels use the same dimensions. The straight lengths are multiples of 10 cm. A 40 cm centreline radius makes every quarter turn interchangeable in plan with a long straight on each axis. Both turnout branches begin with 10 cm of straight track. On that shared section, placing a train follows the selected points.
+
+The Unreal mesh builder sweeps a bevelled profile along the train path, including the exact socket positions and headings. A switch shares its lead and crossings have channels at the intersecting rails. Raised rails include a moulded centre rack. The scene caches a transient static mesh per definition, elevation variant and switch state. Placed pieces share instances. Previews reuse the geometry with a translucent material. Box recipes remain available for selection, collision, the SDL client and as a fallback when the track material is missing. The graph also checks the station canopy, platform and bridge towers. Loose trestles and integral legs never gate rail placement.
+
+### Elevated railway
+
+The 10 cm half straight shares its length with the lead into a turnout branch. Ordinary inclines climb one 12 cm course. The 90° climbing curves share the 40 cm radius of the standard curves. The 180° Mountain incline climbs 36 cm and its high socket uses the `summit` compatibility group. The chalet has a terminal path that admits a train and lets it back out. The buffers and summit use the same open-end stop logic.
+
+The tower stands at Z = 0. Its arch is centred at local (10, 0, 0) and contributes no track. With the magnet on, the centre follows the closest floor spline and the walls align with its tangent. The graph checks the walls and overhead clearance separately, so the floor line can pass through at any point along a piece. The two paths belong to the upper crossing.
+
+| Path | Sockets | Travel |
+| --- | --- | --- |
+| 0 | 0, 1 | Across the arch along Y at Z = 12 cm |
+| 1 | 2, 3 | Parallel to the arch along X at Z = 12 cm |
+
+Each line is bidirectional. The upper lines intersect at their midpoints with no junction socket there. The build menu selects a path for extension and leaves train routing alone. The tunnel hills each own a lower path 0 and an upper path 1. The graph reserves space for masonry, terrain and rooflines. Rolling stock checks height before applying separation or coupling so a train underneath can pass one overhead.
+
+The tower has its own full-length walls. The half, short, long and curve keys each have a cached raised shape recipe. At one full level or higher, the preview and the placed track use that recipe. Returning to the floor removes the guardrails.
+
+Both `strut` and the older `support` are optional 12 cm trestles. The view ray can target a trestle top, raised joint or bridge foot. Rail placement ignores loose supports in the surface and obstruction checks. The track graph still enforces clearance between trains and tracks. When a lower line passes within 1 cm of a trestle centre, the opening can turn along that line during the same edit. Manual placements away from the centre can still produce cosmetic overlaps.
+
+Bridges keep their saved origin at the rail bed. A new bridge starts a storey above the floor. Each pair of attached piers extends one storey down, so placing a bridge on a trestle puts its deck two storeys up. The two bearing positions also give the magnet its attachment targets. Four cached shape variants cover the possible combinations of built-in piers and existing loose supports. This prevents overlapping legs in older saves. A bridge placed at ground level uses the flat model. Neither the piers nor the guardrails add object IDs or save fields.
+
+## Menus and save slots
+
+[GameMenu](../Source/Playroom/Core/GameMenu.h) handles title, pause, slot selection and confirmations. The host supplies slot availability and timestamps, then executes the requested action. **Continue** selects the latest occupied slot. **Play Grand Tour** opens a playable copy of [Grand Tour R40](../Examples/GrandTourR40.sav). [Playroom.Build.cs](../Source/Playroom/Playroom.Build.cs) stages it as a read-only game file. New rooms and tours select the first empty slot, or slot 1 if all are occupied. Neither action writes a player save.
+
+The Unreal host stores nine `UPlayroomSave` slots named `Playroom_1` through `Playroom_9`. The pause menu and **F5**/**F9** shortcuts ask for confirmation before overwriting an occupied slot or replacing a live room. Cancel is the default. Returning to the title or quitting from pause also requires confirmation. Before overwriting an occupied slot, [SaveLayout](../Source/Playroom/Runtime/PlayroomGame.cpp) copies the existing bytes to a backup with the suffix `_previous`. A failed backup aborts the write. Each slot retains one backup. The [Linux launch instructions](../README.md#save-your-layout) describe the standalone profile location.
+
+## Save format 3
+
+Existing files have no room identifier. The loader recognises the original eleven item keys plus a matching tote pose or CRT and crate pair. It moves unchanged default furnishings to the new positions and returns the original chair and tall lamp to storage. Both remain in the furniture catalogue. Custom placements and stored items retain their state. A settled TV or tote stays on the floor. The phone takes the next available ID and starts in storage if its spot is occupied. A phone anywhere in the save, including storage, prevents repeat migration.
+
+The loader checks the candidate against the revised shell, slope and headroom before replacing the live layout. It also checks for collisions with relocated furniture and the relocated door during migration. A conflict leaves the session, pending edit, undo history and file intact. The message identifies the problem. Choose an empty slot to keep the original file when saving a migrated layout.
+
+The shared little-endian payload begins with `PLRM`, a 32-bit version and the cupboard state. A bounded table contains each object ID, UTF-8 key, storage flag, XYZ and yaw, switch state, vehicle cursor, parent ID, signed speed and running flag. The final table pairs piece IDs and socket indices. A load builds a candidate layout, resolves catalogue keys, reconstructs its graph and verifies every saved edge, active vehicle cursor and coupling chain before replacing the current state. Invalid loads leave the current session in place. Unknown versions are rejected until a migration is written.
+
+Loading version 1 splits each placed tower's original lower track into a separate short straight. Vehicles and links follow their original lines. If the legacy tower itself was suspended above the floor, its upper routes become a compact crossing at their original height. Stored towers add no track. Versions 1 and 2 resolve affected bends, turnouts, curved tunnel hills and climbing curves to their original 38 cm cubic paths before reconstructing the graph. Their links, vehicle distances and stored pieces keep the old geometry.
+
+Migration happens in memory. The next manual save writes version 3 with distinct keys for both radii. Builds that only read versions 1 and 2 cannot open that new file. The catalogue shows the earlier R38 family when the layout includes any such piece, placed or stored. The two mountain inclines draw from the same one-per-layout stock.
+
+The ID budget is 8,192 objects, including stored items. Converting a version 1 layout requires one free ID per placed tower. The camera, open menus, hand preview and undo history are transient. To change the format, add a new version reader and a previous-version fixture before updating the writer.

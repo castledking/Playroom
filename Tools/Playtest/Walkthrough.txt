@@ -1,0 +1,84 @@
+# Run via check.sh to isolate the test's layout slot from live play.
+# Walk in, turn right toward the low door and crouch under the stair slope.
+move .731 1 0 0
+look 62 -25
+move 1.54 1 0 0
+expect Cupboard
+press e
+press c
+wait 1.1
+look 0 24
+capture cupboard.ppm
+move 1.86 1 0 0
+look 27 -20
+expect Track tote
+press e
+press c
+press u
+press r
+expect Curve
+capture storage.ppm
+press enter
+
+# Back out facing the door, then walk toward the middle of the floor.
+look -27 0
+move 1.55 -1 0 0
+press c
+move .75 0 -1 0
+look -180 -29
+move .16 1 0 0
+expect Ready
+capture preview.ppm
+press lmb
+press f
+press f
+press f
+
+# Extend with one station and a straight, then four new curves.
+press tab
+press s
+press t
+press a
+press t
+press enter
+press f
+press 3
+press f
+press 1
+press f
+press f
+press f
+press f
+
+# Return along a bridge and one last straight.
+press tab
+press b
+press r
+press i
+press d
+press g
+press e
+press enter
+press f
+press 3
+press f
+expect Both ends connected
+
+# Board and follow the motor, then enter the cab. Run for several laps.
+press 4
+press lmb
+press t
+press v
+wait 4
+expect Running
+capture follow.ppm
+press v
+wait 1
+capture cab.ppm
+wait 60
+expect Running
+press x
+wait 65
+expect Running
+press f5
+expect Saved layout

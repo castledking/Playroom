@@ -1,0 +1,175 @@
+#pragma once
+
+#include "Frame.h"
+#include "Rail.h"
+#include <deque>
+
+namespace play {
+
+// Vertically separated trains can pass at a grade-separated crossing.
+inline bool sameTrainLevel(Vec3 a, Vec3 b) {
+    return std::abs(a.z - b.z) < 9.;
+}
+
+struct Object {
+    Id id = 0;
+    std::string key;
+    Pose pose{};
+    int branch = 0;
+    bool stored = false;
+    Cursor at{};
+    Id parent = 0; // coupled to the preceding vehicle
+    double speed = 27;
+    bool running = false;
+    VehicleRole role = VehicleRole::None; // Resolved from the catalogue at creation and load.
+    bool motor() const { return role == VehicleRole::Engine; }
+    bool carriage() const { return role == VehicleRole::Carriage; }
+    bool vehicle() const { return role != VehicleRole::None; }
+    bool rail() const { return rails().count(key) != 0; }
+    bool strut() const { return key == "strut" || key == "support"; }
+    bool bin() const { return key.starts_with("bin."); }
+};
+
+struct Layout {
+    std::map<Id, Object> objects;
+    Id next = 1;
+    bool open = false;
+    const Object* get(Id id) const {
+        const auto it = objects.find(id);
+        return it == objects.end() || it->second.stored ? nullptr : &it->second;
+    }
+    Graph network() const;
+    std::vector<Id> adaptToRoom(const Room& room);
+};
+
+std::vector<uint8_t> encodeLayout(const Layout& state, const Graph& graph);
+std::optional<Layout> decodeLayout(const std::vector<uint8_t>& data, const std::map<std::string, Item>& catalogue);
+
+struct Hit {
+    Id id = 0;
+    Vec3 pos{};
+    double distance = 1e6;
+    double top = 0;
+    bool shelf = false; // Hit the upper face of a fixed placement surface.
+};
+
+struct Proposal {
+    Object object;
+    bool valid = false;
+    int connections = 0;
+    std::string reason;
+    double pitch = 0;
+    bool alignedToTrack = false;
+    bool seated = false;
+};
+
+// All edits go through this session, shared by the UE pawn, HUD and automation.
+class Sandbox {
+  public:
+    explicit Sandbox(Room room = makeRoom());
+    void tick(double seconds, Motion motion = {});
+    void look(double yawDelta, double pitchDelta);
+    void press(const std::string& key, bool ctrl = false, bool shift = false);
+    Frame frame(double aspect) const;
+    Camera camera() const;
+    void notice(const std::string& message);
+    bool menuOpen() const { return panel != Panel::None; }
+    // Normalized viewport coordinates, independent of render resolution.
+    void pointer(double x, double y, double aspect, bool click = false);
+    bool typing() const { return panel == Panel::Catalogue; }
+    int slot() const { return saveSlot; }
+    void setSlot(int number) { saveSlot = std::clamp(number, 1, 9); }
+    bool canPause() const { return !menuOpen() && !holding() && !watch; }
+    std::vector<uint8_t> save() const { return encodeLayout(state, graph); }
+    bool load(const std::vector<uint8_t>& bytes);
+    const Layout& layout() const { return state; }
+    const Graph& network() const { return graph; }
+    const Proposal& preview() const { return ghost; }
+    bool retrieve(const std::string& key, Id moving = 0);
+    bool place();
+    bool extend(bool flip = false);
+    bool store(Id id);
+    bool operate(Id id);
+    bool couple(Id id);
+    void undo(bool redo = false);
+    Hit focus() const;
+
+  private:
+    enum class Panel { None, Catalogue, Context, Help };
+    struct Caption {
+        std::string name, detail;
+    };
+    static Caption describe(const Item& item);
+    struct Option {
+        std::string label, action;
+        Id id = 0;
+    };
+    struct Bounds {
+        Vec3 center, size;
+    };
+    Room room;
+    std::map<std::string, Item> catalogue;
+    std::map<std::string, Shapes> branches;
+    std::map<std::string, Shapes> guarded;
+    std::map<std::string, std::array<Shapes, 4>> bridgeModels;
+    std::vector<Pose> struts;
+    std::map<std::string, Bounds> bounds;
+    Layout state;
+    Graph graph;
+    std::deque<Layout> history, future;
+    unsigned revision = 1;
+    Camera view;
+    Vec3 feet;
+    bool fly = false, crouched = false, grid = false;
+    double doorYaw = 0, openLimit = 0;
+    Id selected = 0, lastTrack = 0;
+    int buildPath = 0; // build selection only, independent of switch and train state
+    int watch = 0, saveSlot = 1;
+    Proposal ghost;
+    double spin = 0, raise = 0, reach = 0;
+    Vec3 nudge;
+    bool magnet = true;
+    Panel panel = Panel::None;
+    std::string filter, group, toast;
+    double toastTime = 0;
+    int row = 0;
+    std::optional<HitRegion> hover;
+    static constexpr int pageSize = 9, columns = 3;
+    static constexpr std::array<const char*, 6> categories{"", "track", "trains", "structures", "room", "library"};
+    void page(int step);
+    void category(int index);
+    std::vector<Option> options;
+    bool holding() const { return !ghost.object.key.empty(); }
+    Object* active(Id id);
+    const Object* limitedPiece(const std::string& key) const;
+    bool resolveStock(const std::string& key, Id& id);
+    const Shapes& shapes(const Object& object) const;
+    Part part(const Object& object) const;
+    void checkpoint();
+    void rebuild(Id newTrack = 0);
+    void faceUnderpass(Pose& pose, Id newTrack = 0) const;
+    void clearHand();
+    void movePlayer(double seconds, Motion motion);
+    bool canStand(Vec3 base, double height, double angle) const;
+    void animate(double seconds);
+    bool fitsRoom(const Object& candidate) const;
+    bool intersects(const Object& candidate) const;
+    std::optional<Pose> strutTarget(Id skip) const;
+    std::optional<Pose> strutTop(double range) const;
+    void settleAbove(const Object& support);
+    Hit trace(Vec3 start, Vec3 direction, Id skip = 0, bool surface = false, bool ignoreStruts = false) const;
+    void project();
+    Proposal propose(Object candidate, bool exact) const;
+    bool commit(Proposal placement);
+    bool occupied(Id track) const;
+    bool linked(Id track, int port) const;
+    void selectPath(const Object& track, int index);
+    Object* engineFor(Id id);
+    void menu(Panel mode, const std::string& category = "");
+    void refreshOptions();
+    void choose(int index);
+    void panelInput(const std::string& key);
+    void hud(Frame& out, double width, double height) const;
+    void drawMenu(Frame& out, double width, double height) const;
+};
+} // namespace play

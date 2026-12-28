@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Playroom toy locomotive</title>
+  <defs>
+    <linearGradient id="spruce" x2="0" y2="1">
+      <stop stop-color="#217168"/>
+      <stop offset="1" stop-color="#0f3c3a"/>
+    </linearGradient>
+    <linearGradient id="paint" x2="0" y2="1">
+      <stop stop-color="#ff8a5d"/>
+      <stop offset=".35" stop-color="#f26442"/>
+      <stop offset="1" stop-color="#be3825"/>
+    </linearGradient>
+    <linearGradient id="amber" x2="0" y2="1">
+      <stop stop-color="#ffe396"/>
+      <stop offset="1" stop-color="#ffaf35"/>
+    </linearGradient>
+    <g id="wheel">
+      <circle r="27" fill="#0d3433"/>
+      <circle r="21" fill="#163f3e" stroke="#ffcf67" stroke-width="6"/>
+      <circle r="11" fill="#bf7128"/>
+      <circle r="8" fill="#fff0bf"/>
+    </g>
+    <path id="spark" d="M0-13Q2-2 11 0Q2 2 0 13Q-2 2-11 0Q-2-2 0-13Z" fill="#ffd065"/>
+  </defs>
+  <rect x="7" y="10" width="242" height="242" rx="54" fill="#092624"/>
+  <rect x="7" y="4" width="242" height="240" rx="54" fill="url(#spruce)"/>
+  <rect x="11" y="8" width="234" height="232" rx="50" fill="none" stroke="#98e5cf" stroke-opacity=".24" stroke-width="3"/>
+
+  <!-- Steam and two points of light. -->
+  <path fill="#fff1cd" d="M65 72c-12-6-7-23 5-23 2-16 19-23 33-15 9-13 36-8 36 10 0 16-17 23-31 17-8 9-19 6-24 3-3 9-12 12-19 8Z"/>
+  <use href="#spark" x="39" y="61"/>
+  <use href="#spark" x="184" y="43"/>
+
+  <!-- Cab with a deep green, arched window. -->
+  <rect x="141" y="80" width="69" height="87" rx="6" fill="#8f481d"/>
+  <rect x="141" y="80" width="66" height="82" rx="4" fill="url(#amber)"/>
+  <path d="M156 131v-19a18 18 0 0 1 36 0v19Z" fill="#113d39"/>
+  <path d="M161 125v-13q1-12 13-12h2l-15 25Z" fill="#459587"/>
+  <rect x="130" y="70" width="91" height="19" rx="9" fill="#a33926"/>
+  <rect x="130" y="66" width="91" height="17" rx="8" fill="url(#paint)"/>
+
+  <!-- Brass-bound boiler and smokestack. -->
+  <path d="M52 86h35l-7 37H59Z" fill="url(#amber)"/>
+  <rect x="47" y="81" width="45" height="13" rx="6" fill="#fff0bc"/>
+  <path d="M101 119V108a12 12 0 0 1 24 0v11Z" fill="url(#amber)"/>
+  <rect x="44" y="112" width="100" height="53" rx="12" fill="url(#paint)"/>
+  <path d="M61 120h72" stroke="#ffb88b" stroke-width="4" stroke-linecap="round"/>
+  <rect x="50" y="110" width="12" height="54" rx="5" fill="url(#amber)"/>
+  <rect x="125" y="110" width="12" height="54" rx="5" fill="url(#amber)"/>
+  <rect x="34" y="124" width="16" height="23" rx="5" fill="#fff2c2"/>
+  <rect x="28" y="157" width="199" height="23" rx="9" fill="#9d3525"/>
+  <rect x="28" y="154" width="199" height="17" rx="8" fill="#fb7651"/>
+  <path d="M36 158h181" stroke="#ffb082" stroke-width="3" stroke-linecap="round"/>
+  <path d="M43 212h170" stroke="#80d5b4" stroke-width="8" stroke-linecap="round"/>
+  <use href="#wheel" x="70" y="184"/>
+  <use href="#wheel" x="128" y="184"/>
+  <use href="#wheel" x="186" y="184"/>
+  <path d="M70 184h116" stroke="#fff0bf" stroke-width="7" stroke-linecap="round"/>
+</svg>

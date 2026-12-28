@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+# The generated Playroom.sh tries to chmod its executable. AppImage mounts
+# are read-only, so launch the same binary and pass its project argument here.
+root=$(dirname "$(readlink -f "$0")")
+game=$(readlink -f "$root/game-bin")
+profile=${PLAYROOM_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/Playroom}
+case "$profile" in
+    /*) ;;
+    *) profile="$PWD/$profile" ;;
+esac
+mkdir -p "$profile"
+exec "$game" Playroom "-UserDir=$profile" "$@"

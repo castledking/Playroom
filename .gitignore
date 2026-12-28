@@ -1,0 +1,35 @@
+# Local design references, including personal images and third-party research
+/Docs/References/
+
+# Local layouts. Keep only the four authored example files.
+*.sav
+!/Examples/StationLoop.sav
+!/Examples/Highlands.sav
+!/Examples/GrandTour.sav
+!/Examples/GrandTourR40.sav
+
+# Unreal-generated data, staged games and distribution archives
+/Binaries/
+/Build/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+Content/Developers/
+Content/Collections/
+*.AppImage
+
+# Local tools and platform settings
+/.vs/
+/.idea/
+/.vscode/
+/build*/
+/cmake-build-*/
+__pycache__/
+.DS_Store
+Thumbs.db
+*.sln
+*.suo
+*.VC.db
+*.xcworkspace
+*.xcodeproj
+*.code-workspace
