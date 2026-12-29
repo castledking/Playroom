@@ -10,6 +10,11 @@ on:
         default: Both
         required: true
         options: [Both, Windows, Mac]
+      mac_host:
+        description: Mac build host (both produce a universal app)
+        type: choice
+        default: Apple silicon
+        options: [Apple silicon, Intel]
 
 permissions:
   contents: read
@@ -22,7 +27,7 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'Both' && '["Windows","Mac"]' || format('["{0}"]', inputs.platform)) }}
     name: Preview · ${{ matrix.platform }}
-    runs-on: ${{ matrix.platform == 'Mac' && 'macos-26' || 'windows-2025' }}
+    runs-on: ${{ matrix.platform == 'Windows' && 'windows-2025' || inputs.mac_host == 'Intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     env:
       PACKAGE: PlayroomPreview-${{ matrix.platform == 'Mac' && 'Mac-universal' || 'Windows-x64' }}
@@ -75,7 +80,7 @@ jobs:
           exe="unpacked/$app/Contents/MacOS/PlayroomPreview"
           lipo "$exe" -verify_arch x86_64 arm64
           "$exe" --verify
-          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+          if [[ "$(uname -m)" == arm64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
             arch -x86_64 "$exe" --verify
           fi
           # Some hosted VMs have no accelerated OpenGL pixel format.
