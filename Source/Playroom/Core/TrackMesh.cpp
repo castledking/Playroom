@@ -7,10 +7,14 @@ struct Finish {
 };
 constexpr Finish honey{0xc98a49, 0xe3a965, 0xae6936, 0xffd893, 0xa36230};
 constexpr Finish green{0x10664f, 0x27805a, 0x094b42, 0x5ab887, 0x0a4f3b};
+constexpr Finish slate{0x78848d, 0x97a3aa, 0x4a5865, 0xcdd8dd, 0x455461};
 constexpr unsigned jointInk = 0x18242a, jointLip = 0xffdb83;
 constexpr double bedBevel = .115;
 constexpr double tabDepth = 2.12, tabHalfWidth = .50, tabBevel = .10;
 constexpr double jointGroove = .15, jointRim = .24;
+// Runners and ties follow the exact spline while the connector stays flat.
+// Seat them deeply enough for the 1.2 mm rise over a straight ramp's socket.
+constexpr double seat = bedTop - .22;
 
 struct Section {
     Vec3 point, right, up;
@@ -28,6 +32,10 @@ struct Mould {
     double length;
     bool ownsStart, ownsEnd;
 
+    // Fit even the shortest custom moulds without changing the logical port.
+    double socketScale() const { return std::min(1., length * .45 / (tabDepth + jointRim)); }
+    double socketDepth() const { return (tabDepth + jointRim) * socketScale(); }
+
     Sample sample(double d) const {
         Sample result = path.sample(d);
         if (d > path.length) {
@@ -37,6 +45,17 @@ struct Mould {
     }
     void strip(double from, double to, double offset, double width, double bottom, double top, double bevel,
                unsigned tint, unsigned rim = 0, bool joints = false) {
+        // The bed sweep stops at the back of each socket. The mating ends
+        // themselves are solid plates in the port frame, even on bends.
+        const bool bed = joints && width == railWidth;
+        const bool startPlate = bed && from == 0 && ownsStart;
+        const bool endPlate = bed && to == length && ownsEnd;
+        if (startPlate) {
+            from += socketDepth();
+        }
+        if (endPlate) {
+            to -= socketDepth();
+        }
         if (to - from < .001) {
             return;
         }
@@ -50,20 +69,20 @@ struct Mould {
         const int segments = path.length - (path.sample(path.length).pos - path.sample(0).pos).length() > .0001
                                  ? int(std::ceil((to - from) / 1.35))
                                  : 1;
-        // Shade the existing sweep at the socket, including the vertical
-        // edges. Keep the deck face free for the interlocking outline below.
+        // Shade the running rails, rack, guardrails and their vertical edges.
         const bool startJoint = joints && from == 0;
         const bool endJoint = joints && path.to >= 0 && to == length;
         auto ring = [&](double d, unsigned band = 0) {
-            const auto at = sample(d);
+            const double origin = startPlate && d == from ? 0. : (endPlate && d == to ? length : d);
+            auto at = sample(origin);
+            at.pos = at.pos + at.tangent * (d - origin);
             const Section section(at);
             auto point = [&](Corner p) { return section.point + section.right * p.y + Vec3{0, 0, p.z}; };
             const unsigned row = unsigned(mesh.vertices.size());
             for (unsigned j = 0; j < n; ++j) {
                 const Corner a = profile[j], b = profile[(j + 1) % n];
                 const Vec3 normal = (section.right * (b.z - a.z) - section.up * (b.y - a.y)).unit();
-                const bool deckFace = j == 3 && width == railWidth;
-                const unsigned c = band && !deckFace ? band : (rim && (j == 1 || j == 5) ? rim : tint);
+                const unsigned c = band ? band : (rim && (j == 1 || j == 5) ? rim : tint);
                 mesh.vertices.push_back({point(a), normal, c});
                 mesh.vertices.push_back({point(b), normal, c});
                 if (d != from) {
@@ -90,6 +109,9 @@ struct Mould {
         }
         ring(to, endJoint ? jointInk : 0);
         for (int end = 0; end < 2; ++end) {
+            if (end ? endPlate : startPlate) {
+                continue;
+            }
             const auto at = sample(end ? to : from);
             const Section section(at);
             const unsigned cap = unsigned(mesh.vertices.size());
@@ -104,17 +126,89 @@ struct Mould {
         }
     }
 
-    // Each socket owns a tab on its right and an opening on its left.
-    // Turning either piece through 180 degrees mates the outlines. All
-    // vertices stay on this side of the socket, even on curves and ramps.
-    void connector(bool end) {
-        constexpr double edge = railWidth / 2 - bedBevel;
+    // Looking into a socket, one side projects and the other is cut right
+    // through. Rotating this same outline 180 degrees fills the opening with
+    // the other mould's own plastic. The joint never needs neighbour state.
+    void connector(bool end, const Finish& f) {
+        constexpr double half = railWidth / 2, edge = half - bedBevel;
         constexpr double lane = railGauge / 4 + .1;
-        const double depth = std::min(1., length / (2 * (tabDepth + jointRim) + .1));
+        constexpr double low = lane - tabHalfWidth, high = lane + tabHalfWidth;
+        constexpr double back = tabDepth + jointRim, shoulder = tabDepth - tabBevel;
+        const auto at = sample(end ? length : 0);
+        const Vec3 inward = at.tangent * (end ? -1. : 1.);
+        const Vec3 right{-inward.y, inward.x, 0}, up{0, 0, 1};
+        const double scale = socketScale();
+        auto point = [&](double x, double y, double z = 0.) {
+            return at.pos + inward * (x * scale) + right * y + up * z;
+        };
+        auto quad = [&](Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, unsigned tint) {
+            const unsigned i = unsigned(mesh.vertices.size());
+            for (Vec3 p : {a, b, c, d}) {
+                mesh.vertices.push_back({p, normal, tint});
+            }
+            mesh.indices.insert(mesh.indices.end(), {i, i + 1, i + 2, i, i + 2, i + 3});
+        };
+        // Split the two faces into bands around the slot and the clipped
+        // corners. Both the top and underside leave the exact same opening.
+        auto band = [&](double a, double b, double l, double r, double dl = 0, double dr = 0) {
+            const Vec3 z = up * bedTop;
+            const Vec3 p = point(a, l), q = point(a, r), u = point(b, r + dr), v = point(b, l + dl);
+            quad(p + z, q + z, u + z, v + z, up, f.base);
+            quad(v, u, q, p, up * -1, f.base);
+        };
+        band(-tabDepth, -shoulder, -high + tabBevel, -low - tabBevel, -tabBevel, tabBevel);
+        band(-shoulder, 0, -high, -low);
+        band(0, shoulder, -edge, low);
+        band(0, shoulder, high, edge);
+        band(shoulder, tabDepth, -edge, low, 0, tabBevel);
+        band(shoulder, tabDepth, high, edge, -tabBevel);
+        band(tabDepth, back, -edge, edge);
+
+        // Trace the front wall, including the tab and the inside of the
+        // recess. Never put a cap across the mouth of either feature.
+        auto wall = [&](double x, double y, double u, double v) {
+            const Vec3 p = point(x, y), q = point(u, v), z = up * bedTop;
+            quad(p, q, q + z, p + z, (inward * (y - v) + right * ((u - x) * scale)).unit(), f.edge);
+        };
+        wall(0, -edge, 0, -high);
+        wall(0, -low, 0, low);
+        wall(0, high, 0, edge);
+        for (double side : {-1., 1.}) {
+            const double a = side * lane - tabHalfWidth, b = side * lane + tabHalfWidth;
+            wall(0, a, side * shoulder, a);
+            wall(side * shoulder, a, side * tabDepth, a + tabBevel);
+            wall(side * tabDepth, a + tabBevel, side * tabDepth, b - tabBevel);
+            wall(side * tabDepth, b - tabBevel, side * shoulder, b);
+            wall(side * shoulder, b, 0, b);
+
+            // Continue the outer chamfer and close the two narrow end cheeks.
+            const double y = side * half, inner = side * edge;
+            const Vec3 p = point(0, y), q = point(back, y);
+            const Vec3 flank = right * side, z = up * (bedTop - bedBevel);
+            auto cheek = [&](Vec3 a0, Vec3 a1, Vec3 a2, Vec3 a3, Vec3 n, unsigned color) {
+                if (side < 0) {
+                    quad(a3, a2, a1, a0, n, color);
+                } else {
+                    quad(a0, a1, a2, a3, n, color);
+                }
+            };
+            cheek(point(0, inner), point(back, inner), q, p, up * -1, f.base);
+            // Continue the divider down the vertical flank for strut placement
+            // seen from below the track.
+            auto flankBand = [&](double x, double u, unsigned face, unsigned bevel) {
+                const Vec3 first = point(x, y), last = point(u, y);
+                cheek(first, last, last + z, first + z, flank, face);
+                cheek(first + z, last + z, point(u, inner, bedTop), point(x, inner, bedTop),
+                      (up + flank).unit(), bevel);
+            };
+            flankBand(0, jointGroove, jointInk, jointInk);
+            flankBand(jointGroove, jointRim, jointLip, jointLip);
+            flankBand(jointRim, back, f.edge, f.base);
+            cheek(point(0, inner), p, p + z, point(0, inner, bedTop), inward * -1, f.edge);
+        }
+
         auto vertex = [&](double x, double y, unsigned color) {
-            const Section s(sample(end ? length - depth * x : depth * x));
-            const Vec3 point = s.point + s.right * (end ? -y : y) + Vec3{0, 0, bedTop + .035};
-            mesh.vertices.push_back({point, s.up, color});
+            mesh.vertices.push_back({point(x, y, bedTop + .035), up, color});
         };
         // Sweep a dark groove and a narrow contrasting moulded lip.
         auto row = [&](double x, double y, double dx, double dy, bool begin = false) {
@@ -128,9 +222,6 @@ struct Mould {
                 }
             }
         };
-        // Two broad, opposing rectangular tongues fit between the running
-        // rails and the centre rack. Clip only the outer corners of the mould.
-        constexpr double low = lane - tabHalfWidth, high = lane + tabHalfWidth;
         constexpr double miter = .41421356237; // tan(22.5 degrees) for a 45-degree bevel
         row(0, -edge, 1, 0, true);
         row(0, -high, 1, -1);
@@ -146,8 +237,8 @@ struct Mould {
         row(0, edge, 1, 0);
     }
 
-    void deck(const Finish& f, bool elevated, bool second, bool points, bool diamond, bool selected, double lead) {
-        const double middle = length / 2;
+    void deck(const Finish& f, bool elevated, bool second, bool points, bool diamond, bool selected,
+              double lead, double middle) {
         const bool fork = points && second;
         const double begin = fork ? lead : 0.;
         const double end = length;
@@ -162,10 +253,12 @@ struct Mould {
         } else if (fork) {
             // The concealed portion of the branch is recessed 0.2 mm so the
             // moulds can't flicker where they merge. Both exits are flush.
-            bed(begin, end - 2, .02);
-            bed(end - 2, end, 0);
+            const double split = end - socketDepth() - 1.;
+            bed(std::max(begin, socketDepth()), split, .02);
+            bed(split, end, 0);
         } else {
-            bed(0, end, 0);
+            // The primary path already supplied the shared switch socket.
+            bed(ownsStart ? 0 : socketDepth(), path.to >= 0 && !ownsEnd ? end - socketDepth() : end, 0);
         }
 
         const double tiesFrom = fork ? lead : 0.;
@@ -181,11 +274,11 @@ struct Mould {
                 (fork && std::abs(sample(d).pos.y) < railWidth - .25)) {
                 continue;
             }
-            strip(d - .55, d + .55, 0, railWidth - .94, bedTop - .045, bedTop + .155, .07, f.tie);
+            strip(d - .55, d + .55, 0, railWidth - .94, seat, bedTop + .155, .07, f.tie);
         }
         if (elevated && !diamond && !points) {
             // A low toothed centre strip fits between the wheels on raised toys.
-            strip(0, end, 0, 1.08, bedTop - .06, .99, .09, f.rack, 0, true);
+            strip(0, end, 0, 1.08, seat, .99, .09, f.rack, 0, true);
             for (int i = 0; i < 2 * count; ++i) {
                 const double d = (i + .5) * pitch / 2;
                 strip(d - .26, d + .26, 0, .94, .94, 1.22, .07, f.tie);
@@ -194,7 +287,7 @@ struct Mould {
         for (double side : {-1., 1.}) {
             const double centre = side * railGauge / 2;
             auto runner = [&](double a, double b, double z = railTop) {
-                strip(a, b, centre, railHeadWidth, bedTop - .06, z, .105, f.rail, f.edge, true);
+                strip(a, b, centre, railHeadWidth, seat, z, .105, f.rail, f.edge, true);
             };
             if (diamond && second) {
                 // Cut channels for the perpendicular running rails at the frog.
@@ -205,7 +298,7 @@ struct Mould {
             } else if (points && !selected) {
                 const double a = second ? std::max(begin, .5) : lead;
                 if (!second) {
-                    strip(0, a, centre, railHeadWidth, bedTop - .06, railTop, .105, 0xffb728, f.edge, true);
+                    strip(0, a, centre, railHeadWidth, seat, railTop, .105, 0xffb728, f.edge, true);
                 }
                 runner(a, end - 2, railTop - .045);
                 runner(end - 2, end);
@@ -214,21 +307,21 @@ struct Mould {
             }
         }
         if (ownsStart) {
-            connector(false);
+            connector(false, f);
         }
         if (ownsEnd) {
-            connector(true);
+            connector(true, f);
         }
     }
 
-    void guard(bool ramp) {
+    void guard(bool ramp, const Finish& finish) {
         const Vec3 a = sample(0).tangent, b = sample(length / 2).tangent;
         const double turn = a.x * b.y - a.y * b.x;
         for (double side : {-1., 1.}) {
             if (side * turn > .0001) {
                 continue;
             }
-            strip(0, length, side * (railWidth / 2 + .75), 1.7, 0, .68, .09, green.base, green.edge, true);
+            strip(0, length, side * (railWidth / 2 + .75), 1.7, 0, .68, .09, finish.base, finish.edge, true);
             strip(0, length, side * (railWidth / 2 + 1.), .55, 2.64, 3.36, .11, ramp ? 0xffcf23 : 0x2254aa, 0,
                   true);
         }
@@ -238,24 +331,26 @@ struct Mould {
 
 TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
     TrackMesh mesh;
-    const auto family = railFamily(def.key);
+    const auto family = railProfile(def.key);
     const bool points = family == "left" || family == "right";
-    const bool diamond = family == "crossing" || family == "crossing.compact" || family == "tower";
-    const bool ramp = isIncline(def.key);
+    const bool diamond = family == "crossing" || family == "crossing.compact" || family == "tower" || family == "city";
+    const bool ramp = isIncline(def.key), gray = grayTrack(def.key);
+    const double lead = railFamily(def.key) == def.key ? halfRun : 0.;
     for (int i = 0; i < int(def.paths.size()); ++i) {
         const auto& path = def.paths[i];
         const bool high = raised || ramp || isBridge(def.key) || path.sample(0).pos.z >= railRise;
         // Only the first route owns the shared end of a turnout.
         Mould mould{mesh, path, path.length + (path.to < 0 ? def.bufferLength : 0),
                     i == 0 || path.from != def.switchPort, path.to >= 0 && (i == 0 || path.to != def.switchPort)};
-        Finish finish = high ? green : honey;
+        Finish finish = gray ? slate : high ? green : honey;
         if (def.switchPort >= 0) {
             // Also highlight custom turnouts, whose shared port can be at either end.
-            finish.rail = branch == i ? 0xffb728 : 0x936035;
+            finish.rail = branch == i ? 0xffb728 : gray ? 0x526270 : 0x936035;
         }
-        mould.deck(finish, high, i != 0, points, diamond, branch == i, family == def.key ? halfRun : 0.);
+        const double middle = family == "city" && i == 0 ? cityCrossingX : mould.length / 2;
+        mould.deck(finish, high, i != 0, points, diamond, branch == i, lead, middle);
         if (ramp || (raised && hasRaisedVariant(def.key))) {
-            mould.guard(ramp);
+            mould.guard(ramp, finish);
         }
     }
     return mesh;

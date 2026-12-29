@@ -3,7 +3,12 @@
 namespace play {
 namespace {
 bool walkOver(const Object& o) {
-    return (o.rail() && !tunnelHill(o.key) && o.key != "tower" && o.key != "mountain") || o.strut() || o.vehicle();
+    return (o.rail() && !tunnelHill(o.key) && !cityLandmark(o.key) && o.key != "tower" &&
+            o.key != "mountain") || o.strut() || o.vehicle();
+}
+const Path& incomingRoute(const RailDef& def, double height) {
+    const bool stacked = tunnelHill(def.key) || def.key == "grand.station";
+    return stacked && height >= railRise - .001 ? def.paths.back() : def.paths.front();
 }
 // The last pitched segment uses a conservative box extending slightly below
 // the crest. Allow the strut's narrow cap to seat at that exact joint.
@@ -630,7 +635,7 @@ void Sandbox::project() {
             raise ? std::optional<double>(raise + (bridge ? railRise : entry.pos.z)) : std::nullopt;
         const auto socket = graph.aimedPort(view.pos, dir, range, o.id, entry.type, height);
         if (socket && (socket->pos.z > .001 || (flipped && !isIncline(o.key)))) {
-            const auto& path = def.paths[tunnelHill(o.key) && socket->pos.z >= railRise - .001 ? 1 : 0];
+            const auto& path = incomingRoute(def, socket->pos.z);
             o.pose = attach(*socket, def.ports[flipped ? path.to : path.from]);
             ghost = propose(o, true);
             return;
@@ -851,9 +856,12 @@ bool Sandbox::linked(Id track, int port) const {
 void Sandbox::selectPath(const Object& track, int index) {
     lastTrack = track.id;
     buildPath = index;
-    const bool across = (index == 0) != (track.key == "crossing");
+    const bool across = (index == 0) != (railProfile(track.key) == "crossing");
+    static const char* platforms[] = {"Platform 1", "Platform 2", "Upper track"};
     const std::string label = track.key == "tower"    ? (index == 0 ? "Upper across arch" : "Upper along arch")
                               : tunnelHill(track.key) ? (index == 0 ? "Lower track" : "Upper track")
+                              : track.key == "grand.station" ? platforms[index]
+                              : track.key == "city" ? (index == 0 ? "Through arch" : "Across plaza")
                                                       : (across ? "Across" : "Along");
     notice(label + "     /     F  extend     RMB  choose track");
 }
@@ -893,14 +901,13 @@ bool Sandbox::extend(bool flip) {
         return false;
     }
     const Port& out = source.ports.at(exit);
-    std::string key = selectablePaths(base->key) ? "short" : base->key;
+    std::string key = selectablePaths(base->key) ? (grayTrack(base->key) ? "gray.short" : "short") : base->key;
     if (out.type == "summit") {
         key = base->key == "mountain" ? "incline.mountain" : "mountain";
     }
     Object o{0, holding() ? ghost.object.key : key};
     const auto& def = rails().at(o.key);
-    const bool upper = tunnelHill(o.key) && base->pose.world(out.pos).z >= railRise - .001;
-    const auto& incoming = def.paths.at(upper ? 1 : 0);
+    const auto& incoming = incomingRoute(def, base->pose.world(out.pos).z);
     // Repeating a descent or turn should keep going in the same direction.
     const bool reversed = !holding() && canFlipTrack(o.key) && exit == path.from;
     const bool summit = railFamily(o.key) == "incline.mountain" && out.type == "summit";

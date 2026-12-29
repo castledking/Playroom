@@ -77,49 +77,118 @@ bool writeLayout(const fs::path& path, const Bytes& bytes) {
     return false;
 }
 
+bool writeAutosave(const fs::path& path, const Bytes& bytes, const play::SlotInfo& latest) {
+    if (!writeLayout(path, bytes)) {
+        return false;
+    }
+    if (latest.occupied) {
+        // Quick successive saves can share a timestamp. Try a small increment
+        // first, then account for filesystems with two-second precision.
+        using Time = fs::file_time_type;
+        const Time previous{Time::duration{latest.ticks}};
+        std::error_code error;
+        for (auto step : {std::chrono::milliseconds(1), std::chrono::milliseconds(2000)}) {
+            if (fs::last_write_time(path, error) > previous || error || previous > Time::max() - step) {
+                break;
+            }
+            fs::last_write_time(path, previous + step, error);
+            if (error) {
+                break;
+            }
+        }
+        if (error) {
+            std::cerr << "Could not order the new autosave: " << error.message() << "\n";
+        }
+    }
+    return true;
+}
+
+play::SlotInfo slotInfo(const fs::path& path, bool automatic = false) {
+    std::error_code error;
+    const auto stamp = fs::last_write_time(path, error);
+    if (error) {
+        return {};
+    }
+    play::SlotInfo entry;
+    entry.occupied = true;
+    entry.ticks = static_cast<int64_t>(stamp.time_since_epoch().count());
+    entry.stamp = automatic ? "Autosave" : "Saved layout";
+    using Clock = std::chrono::system_clock;
+    const auto age = fs::file_time_type::clock::now() - stamp;
+    const auto when = Clock::to_time_t(Clock::now() - std::chrono::duration_cast<Clock::duration>(age));
+    char text[32];
+    const auto format = automatic ? "%Y-%m-%d  %H:%M:%S UTC" : "%Y-%m-%d  %H:%M UTC";
+    if (const auto* utc = std::gmtime(&when); utc && std::strftime(text, sizeof text, format, utc)) {
+        entry.stamp = text;
+    }
+    return entry;
+}
+
 // Host only the file, input and presentation work. The menu and simulation
 // are the same ones used by the Unreal pawn.
 struct Session {
     play::Sandbox sandbox;
     play::GameMenu menu;
+    play::Autosave autosave;
     fs::path folder;
-    Bytes initial, tour;
+    Bytes initial, tour, city;
+    bool scripted;
     bool quit = false;
 
-    Session(play::Room room, fs::path saves) : sandbox(std::move(room)), folder(std::move(saves)) {}
+    Session(play::Room room, fs::path saves, bool scriptMode = false)
+        : sandbox(std::move(room)), folder(std::move(saves)), scripted(scriptMode) {}
 
     fs::path file(int slot) const { return folder / ("layout-" + std::to_string(slot) + ".bin"); }
 
+    fs::path autoFile(int slot, int index) const {
+        return folder / "Autosaves" /
+               ("layout-" + std::to_string(slot) + "-" + std::to_string(index + 1) + ".bin");
+    }
+
+    play::AutosaveReader autosaveReader() const {
+        return [this](int slot, int index) { return slotInfo(autoFile(slot, index), true); };
+    }
+
     void refreshSlots() {
         if (folder.empty()) {
-            return; // Package verification uses an in-memory session.
+            return;
         }
         for (int i = 0; i < int(menu.slots.size()); ++i) {
-            auto& entry = menu.slots[i];
-            entry = {};
-            std::error_code error;
-            const auto stamp = fs::last_write_time(file(i + 1), error);
-            if (error) {
-                continue;
-            }
-            entry.occupied = true;
-            entry.ticks = static_cast<int64_t>(stamp.time_since_epoch().count());
-            entry.stamp = "Saved layout";
-            using Clock = std::chrono::system_clock;
-            const auto age = fs::file_time_type::clock::now() - stamp;
-            const auto when = Clock::to_time_t(Clock::now() - std::chrono::duration_cast<Clock::duration>(age));
-            char text[32];
-            if (const auto* utc = std::gmtime(&when);
-                utc && std::strftime(text, sizeof text, "%Y-%m-%d  %H:%M UTC", utc)) {
-                entry.stamp = text;
-            }
+            menu.slots[i] = slotInfo(file(i + 1));
+        }
+        menu.autosaves = play::recentAutosaves(autosaveReader());
+    }
+
+    void capture() {
+        const bool ok = autosave.capture(sandbox, [&](int slot, const Bytes& bytes) {
+            return play::rotateAutosaves(
+                slot, autosaveReader(),
+                [&](int index, const play::SlotInfo& latest) {
+                    return writeAutosave(autoFile(slot, index), bytes, latest);
+                },
+                [this](int oldSlot, int index) {
+                    std::error_code error;
+                    fs::remove(autoFile(oldSlot, index), error);
+                    if (error) {
+                        std::cerr << "Could not remove autosave " << index + 1 << " for slot " << oldSlot << ": "
+                                  << error.message() << "\n";
+                    }
+                });
+        });
+        if (!ok) {
+            sandbox.notice("Could not write autosave.");
+            std::cerr << "Could not write autosave for slot " << autosave.slot() << ".\n";
         }
     }
 
     void title() {
+        autosave.stop();
         if (initial.empty()) {
             initial = sandbox.save();
-            tour = readLayout(sdlPath(SDL_GetBasePath()) / "GrandTour.bin");
+            const auto base = sdlPath(SDL_GetBasePath());
+            tour = readLayout(base / "GrandTour.bin");
+            city = readLayout(base / "CityExpress.bin");
+            menu.cityAvailable = !city.empty();
         }
         refreshSlots();
         menu.tourAvailable = !tour.empty() && sandbox.load(tour);
@@ -137,25 +206,35 @@ struct Session {
             return;
         case Command::NewRoom:
         case Command::Tour:
-            if (!sandbox.load(command == Command::Tour ? tour : initial)) {
-                menu.error = "Could not open this layout.";
+        case Command::CityExpress:
+            if (!menu.start(sandbox, command, initial, tour, city)) {
                 return;
             }
-            sandbox.setSlot(menu.firstEmpty());
-            sandbox.notice(command == Command::Tour ? "Grand Tour   ·   Aim at a train and press V to ride"
-                                                    : "Welcome home   ·   Tab for toys   ·   H for controls");
             break;
-        case Command::Save:
-        case Command::Load: {
+        case Command::Save: {
             const int slot = menu.slot();
-            const bool save = command == Command::Save;
-            if (!(save ? writeLayout(file(slot), sandbox.save()) : sandbox.load(readLayout(file(slot))))) {
-                menu.error = save ? "Could not save this layout." : "No readable layout in this slot.";
+            if (folder.empty() || !writeLayout(file(slot), sandbox.save())) {
+                menu.error = "Could not save this layout.";
                 sandbox.notice(menu.error);
                 return;
             }
             sandbox.setSlot(slot);
-            sandbox.notice((save ? "Saved layout " : "Loaded layout ") + std::to_string(slot));
+            sandbox.notice("Saved layout " + std::to_string(slot));
+            break;
+        }
+        case Command::Load:
+        case Command::RestoreAuto: {
+            const int slot = menu.slot();
+            const bool restore = command == Command::RestoreAuto;
+            const auto path = restore ? autoFile(slot, menu.autoIndex()) : file(slot);
+            if (folder.empty() || !sandbox.load(readLayout(path))) {
+                menu.error = restore ? "Cannot open this autosave. Try another version."
+                                     : "No readable layout in this slot.";
+                sandbox.notice(menu.error);
+                return;
+            }
+            sandbox.setSlot(slot);
+            sandbox.notice((restore ? "Restored autosave for slot " : "Loaded layout ") + std::to_string(slot));
             break;
         }
         case Command::Controls:
@@ -170,21 +249,28 @@ struct Session {
         case Command::Resume:
             break;
         }
+        if (command != Command::Resume && !scripted && !folder.empty()) {
+            autosave.start(sandbox);
+        }
         menu.close();
     }
 
-    void press(const std::string& key, bool ctrl = false, bool shift = false, bool scripted = false) {
+    void press(const std::string& key, bool ctrl = false, bool shift = false) {
         if (sandbox.menuOpen()) {
             sandbox.press(key, ctrl, shift);
         } else if (menu.open()) {
             apply(menu.press(key));
         } else if (key == "escape" && sandbox.canPause()) {
+            capture();
             refreshSlots();
             menu.show(false, sandbox.slot());
         } else if (key == "f5" || key == "f9") {
             // Walkthroughs use their own working directory and expect F9 to
             // restore immediately, without interactive confirmation.
             if (!scripted) {
+                if (key == "f9") {
+                    capture();
+                }
                 refreshSlots();
             }
             apply(menu.quick(key == "f5" ? Command::Save : Command::Load, sandbox.slot()));
@@ -204,6 +290,9 @@ struct Session {
     void tick(double seconds, play::Motion motion = {}) {
         if (!menu.open() || menu.title()) {
             sandbox.tick(seconds, menuOpen() ? play::Motion{} : motion);
+            if (!menu.open() && autosave.due(sandbox, seconds)) {
+                capture();
+            }
         }
     }
 
@@ -219,9 +308,100 @@ struct Session {
     }
 };
 
+// Exercise the installed file adapter without touching the player's profile.
+struct VerificationFolder {
+    fs::path path = fs::temp_directory_path() / ("playroom-verify-" + std::to_string(SDL_GetPerformanceCounter()));
+    VerificationFolder() {
+        if (!fs::create_directory(path)) {
+            throw std::runtime_error("Cannot create a temporary profile");
+        }
+    }
+    ~VerificationFolder() {
+        std::error_code error;
+        fs::remove_all(path, error);
+    }
+};
+
+void verifyAutosaves(Session& session) {
+    const auto manual = session.sandbox.save();
+    session.press("rightbracket");
+    session.press("f5"); // Move the active layout to slot 2.
+    session.sandbox.operate(-1);
+    session.tick(5);
+    const auto timed = session.sandbox.save();
+    if (readLayout(session.autoFile(2, 0)) != timed || timed == manual) {
+        throw std::runtime_error("Timed autosave failed");
+    }
+    session.press("rightbracket"); // Selecting slot 3 should leave recovery in slot 2.
+    session.tick(.1);
+    session.press("escape");
+    const auto& history = session.menu.autosaves;
+    if (history.size() != 2 || history[0].slot != 2 || history[0].index != 1 ||
+        readLayout(session.autoFile(2, 1)) != session.sandbox.save()) {
+        throw std::runtime_error("Pause did not show the current autosave");
+    }
+    session.press("enter");
+    session.press("leftbracket");
+    session.tick(.1);
+    const auto beforeLoad = session.sandbox.save();
+    session.press("f9");
+    session.press("right");
+    session.press("enter");
+    if (readLayout(session.autoFile(2, 2)) != beforeLoad || session.sandbox.save() != manual) {
+        throw std::runtime_error("Quick load failed to preserve the outgoing layout");
+    }
+
+    // Make the middle file oldest and simulate a clock change before the next write.
+    const auto now = fs::file_time_type::clock::now();
+    fs::last_write_time(session.autoFile(2, 0), now - std::chrono::minutes(2));
+    fs::last_write_time(session.autoFile(2, 1), now - std::chrono::minutes(3));
+    fs::last_write_time(session.autoFile(2, 2), now + std::chrono::minutes(1));
+    session.press("rightbracket");
+    session.tick(.1);
+    const auto otherManual = session.sandbox.save();
+    session.press("f5"); // Slot 3 now contributes to the same three-file history.
+    session.tick(.2);
+    const auto latest = session.sandbox.save();
+    session.capture();
+    session.title();
+    session.tick(60);
+    session.capture();
+    if (history.size() != 3 || history[0].slot != 3 || history[0].file.ticks <= history[1].file.ticks ||
+        fs::exists(session.autoFile(2, 1)) || readLayout(session.autoFile(3, 0)) != latest ||
+        readLayout(session.autoFile(2, 2)) != beforeLoad || readLayout(session.autoFile(2, 0)) != timed) {
+        throw std::runtime_error("Autosave rotation across slots failed");
+    }
+    session.press("6"); // Title > Autosaves > newest version.
+    session.press("1");
+    if (session.menuOpen() || session.autosave.slot() != 3 || session.sandbox.save() != latest) {
+        throw std::runtime_error("Title autosave restore failed");
+    }
+    session.press("escape");
+    session.press("4"); // Pause > Autosaves > second newest, from slot 2.
+    session.press("2");
+    session.press("right");
+    session.press("enter");
+    if (session.menuOpen() || session.autosave.slot() != 2 || session.sandbox.save() != beforeLoad ||
+        readLayout(session.file(2)) != manual || readLayout(session.file(3)) != otherManual) {
+        throw std::runtime_error("Pause autosave restore changed the wrong layout");
+    }
+
+    session.press("escape");
+    session.press("4");
+    session.press("3");
+    fs::remove(session.autoFile(2, 0)); // The requested version vanished before confirmation.
+    session.press("right");
+    session.press("enter");
+    if (!session.menuOpen() || session.menu.error.empty() || session.sandbox.save() != beforeLoad ||
+        readLayout(session.file(2)) != manual || readLayout(session.file(3)) != otherManual) {
+        throw std::runtime_error("Missing autosave was not handled safely");
+    }
+}
+
 void verifyPackage() {
     Renderer::verifyFonts();
-    Session session(play::makeRoom(), {});
+    VerificationFolder profile;
+    Session session(play::makeRoom(), profile.path);
     session.title();
     if (!session.menu.tourAvailable || !session.menu.title() || session.frame(16. / 9.).controls.empty()) {
         throw std::runtime_error("Cannot open the bundled GrandTour.bin or title menu");
@@ -233,7 +413,7 @@ void verifyPackage() {
     }
     session.press("escape");
     session.tick(.1);
-    if (!session.menuOpen() || session.sandbox.save() != start) {
+    if (!session.menuOpen() || session.sandbox.save() != start || !fs::is_empty(profile.path)) {
         throw std::runtime_error("Pause failed");
     }
     session.press("enter");
@@ -241,7 +421,14 @@ void verifyPackage() {
     if (session.menuOpen() || session.sandbox.save() == start) {
         throw std::runtime_error("Train simulation failed to resume");
     }
-    std::cout << "Fonts, Grand Tour, title, layout round-trip, pause and resume passed.\n";
+    session.title();
+    session.press("3");
+    if (session.menuOpen() || session.sandbox.save() != session.city ||
+        session.sandbox.network().links().size() != 45) {
+        throw std::runtime_error("City Express failed to round-trip");
+    }
+    verifyAutosaves(session);
+    std::cout << "Fonts, both examples, title, layout round-trip, pause, resume and autosaves passed.\n";
 }
 
 std::string keyName(SDL_Keycode key) {
@@ -332,7 +519,7 @@ void script(Session& session, Renderer& renderer, SDL_Window* window, const char
         double a = 0, b = 0;
         if (cmd == "press" && fields >> arg) {
             fields >> mod;
-            session.press(arg, mod == "ctrl", mod == "shift", true);
+            session.press(arg, mod == "ctrl", mod == "shift");
         } else if (cmd == "look" && fields >> a >> b) {
             session.sandbox.look(a, b);
         } else if ((cmd == "wait" || cmd == "move") && fields >> a && a >= 0 && a <= 3600) {
@@ -527,7 +714,7 @@ int main(int argc, char** argv) {
         {
             auto room = play::makeRoom();
             Renderer renderer(room);
-            Session session(std::move(room), saveFolder(runScript || smoke));
+            Session session(std::move(room), saveFolder(runScript || smoke), runScript || smoke);
             if (smoke) {
                 render(session, renderer, window, argv[2]);
             } else if (runScript) {
@@ -535,6 +722,7 @@ int main(int argc, char** argv) {
             } else {
                 session.title();
                 live(session, renderer, window);
+                session.capture();
             }
         }
         SDL_GL_DeleteContext(context);

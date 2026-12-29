@@ -1,12 +1,13 @@
 # Local design references, including personal images and third-party research
 /Docs/References/
 
-# Local layouts. Keep only the four authored example files.
+# Local layouts. Keep only the authored examples.
 *.sav
 !/Examples/StationLoop.sav
 !/Examples/Highlands.sav
 !/Examples/GrandTour.sav
 !/Examples/GrandTourR40.sav
+!/Examples/CityExpress.sav
 
 # Unreal-generated data, staged games and distribution archives
 /Binaries/

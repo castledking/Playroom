@@ -20,6 +20,9 @@ case "${1:-}" in
             if [ ! -e "$slots/Playroom_4.sav" ]; then
                 cp Examples/GrandTourR40.sav "$slots/Playroom_4.sav"
             fi
+            if [ ! -e "$slots/Playroom_5.sav" ]; then
+                cp Examples/CityExpress.sav "$slots/Playroom_5.sav"
+            fi
         fi
         shift
         game="$PWD/Saved/StagedBuilds/Linux/Playroom.sh"

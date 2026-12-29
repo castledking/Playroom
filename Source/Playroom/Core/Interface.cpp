@@ -20,6 +20,21 @@ bool matches(const std::string& text, const std::string& query) {
     }
     return true;
 }
+// The hit may be the roof or a platform rather than the track surface.
+int routeAt(const Object& piece, Vec3 hit) {
+    const auto local = piece.pose.local(hit);
+    if (piece.key == "grand.station") {
+        return local.z >= railRise - 1.1 ? 2 : (local.y > 0 ? 1 : 0);
+    }
+    if (tunnelHill(piece.key)) {
+        return local.z >= railRise - 1.1 ? 1 : 0;
+    }
+    if (piece.key == "city" || railProfile(piece.key) == "crossing") {
+        const double x = piece.key == "city" ? cityCrossingX : longRun / 2;
+        return std::abs(local.y) > std::abs(local.x - x) ? 1 : 0;
+    }
+    return std::abs(local.x - towerHalfSpan) > std::abs(local.y) ? 1 : 0;
+}
 std::string actionName(const Object& o) {
     if (o.bin()) {
         return "Browse toys";
@@ -84,12 +99,19 @@ void Sandbox::refreshOptions() {
         }
         std::stable_sort(options.begin(), options.end(),
                          [](const Option& a, const Option& b) { return a.label < b.label; });
+        if (group == "track") {
+            // Keep the nine original pieces together, followed by their gray moulds.
+            std::stable_partition(options.begin(), options.end(),
+                                  [](const Option& item) { return !grayTrack(item.action); });
+        }
         if (!filter.empty()) {
             // Prefer words in the display name to incidental category matches.
             std::stable_partition(options.begin(), options.end(),
                                   [&](const Option& item) { return matches(item.label, filter); });
             std::stable_partition(options.begin(), options.end(),
                                   [&](const Option& item) { return lower(item.label).starts_with(filter); });
+            std::stable_partition(options.begin(), options.end(),
+                                  [&](const Option& item) { return item.action == filter; });
         }
     } else if (panel == Panel::Context) {
         if (!marked.empty()) {
@@ -117,8 +139,15 @@ void Sandbox::refreshOptions() {
             } else if (tunnelHill(o->key)) {
                 options.push_back({"Build from lower track", "path", 0});
                 options.push_back({"Build from upper track", "path", 1});
-            } else if (o->key == "crossing.compact" || o->key == "crossing") {
-                const int across = o->key == "crossing" ? 1 : 0;
+            } else if (o->key == "grand.station") {
+                options.push_back({"Build from platform 1", "path", 0});
+                options.push_back({"Build from platform 2", "path", 1});
+                options.push_back({"Build from upper track", "path", 2});
+            } else if (o->key == "city") {
+                options.push_back({"Build through the arch", "path", 0});
+                options.push_back({"Build across the plaza", "path", 1});
+            } else if (selectablePaths(o->key)) {
+                const int across = railProfile(o->key) == "crossing" ? 1 : 0;
                 options.push_back({"Build across crossing", "path", across});
                 options.push_back({"Build along crossing", "path", 1 - across});
             } else if (o->rail()) {
@@ -464,11 +493,7 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
         if (const auto* o = state.get(aim); o && o->rail()) {
             lastTrack = aim;
             if (selectablePaths(o->key)) {
-                const Vec3 local = o->pose.local(hit.pos);
-                const bool second = tunnelHill(o->key) ? local.z >= railRise - 1.1
-                                    : o->key == "crossing" ? std::abs(local.y) > std::abs(local.x - longRun / 2)
-                                                          : std::abs(local.x - towerHalfSpan) > std::abs(local.y);
-                selectPath(*o, second ? 1 : 0);
+                selectPath(*o, routeAt(*o, hit.pos));
             }
         }
         if (key == "e" || aim == -1) {
@@ -513,11 +538,13 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     }
     if (key == "x") {
         motor->speed *= -1;
+        ++edits;
         notice(motor->speed < 0 ? "Reverse" : "Forward");
     }
     if (wheelSpeed || key == "plus" || key == "minus") {
         const bool faster = key == "plus" || key == "wheelup";
         motor->speed = std::copysign(std::clamp(std::abs(motor->speed) + (faster ? 5 : -5), 2., 90.), motor->speed);
+        ++edits;
     }
     if (key == "v") {
         watch = (watch + 1) % 3;

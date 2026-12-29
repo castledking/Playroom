@@ -1,5 +1,12 @@
 # Playroom roadmap
 
+## Version 0.3.0 and Desktop Preview 3
+
+- The title and pause menus have an **Autosaves** browser with the latest three recovery copies across all layouts. Manual saves, Continue and the quick-save shortcuts stay separate.
+- [City Express](Screenshots/RailFitCityExpress.png) brings together a two-level station, a city crossing with a yellow tower, nine gray track variants and an express locomotive with matching coaches. Both circuits run when the layout opens. The station fittings are decorative.
+- Each open track end has a projecting tab and a slot cut through the bed. Joined tracks show the other piece's plastic inside the outline, including where an incline meets a straight.
+- The desk lamp has translucent jade panes with opaque bronze fittings and warm bulbs in both renderers.
+
 ## Version 0.2.0 and Desktop Preview 2
 
 - Ctrl+click selects individual pieces. Ctrl+Shift+click selects a connected railway with its supports and trains. Press **E** to move the selection as a unit, or copy, paste, duplicate and store it. One undo reverses a group edit.

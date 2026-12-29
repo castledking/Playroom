@@ -74,12 +74,18 @@ class Sandbox {
     void press(const std::string& key, bool ctrl = false, bool shift = false);
     Frame frame(double aspect) const;
     Camera camera() const;
+    void enterBuildView(Camera eye) {
+        watch = 0;
+        fly = true;
+        view = eye;
+    }
     void notice(const std::string& message);
     bool menuOpen() const { return panel != Panel::None; }
     // Normalized viewport coordinates, independent of render resolution.
     void pointer(double x, double y, double aspect, bool click = false);
     bool typing() const { return panel == Panel::Catalogue; }
     int slot() const { return saveSlot; }
+    unsigned editRevision() const { return edits; }
     void setSlot(int number) { saveSlot = std::clamp(number, 1, 9); }
     bool canPause() const { return !menuOpen() && !holding() && !watch && marked.empty(); }
     const std::set<Id>& selection() const { return marked; }
@@ -121,6 +127,7 @@ class Sandbox {
     Graph graph;
     std::deque<Layout> history, future;
     unsigned revision = 1;
+    unsigned edits = 0; // Committed player actions only, independent of mesh refreshes.
     Camera view;
     Vec3 feet;
     bool fly = false, crouched = false, grid = false;

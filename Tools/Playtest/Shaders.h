@@ -81,9 +81,33 @@ float noise(vec2 p) {
 float pointLight(vec3 delta, vec3 n, float radius) {
     return max(0.,dot(n,normalize(delta)))/(1.+dot(delta,delta)/(radius*radius));
 }
+vec4 jadePane(vec3 V, vec3 n) {
+    // Coordinates and light sources are in the lamp's frame, even on a rotated desk.
+    vec3 bulb = vec3(abs(local.x)-11.7,local.y,local.z-34.15);
+    float warmth=1./(1.+dot(bulb,bulb)/135.);
+    float u=abs(albedoTint.x/albedoTint.z-.5), v=albedoTint.y;
+    vec2 p=local.xy*.68+local.z*.31;
+    float grain=noise(p)*.75+noise(p*2.6)*.25;
+    vec3 glass=mix(vec3(.31,.51,.18),vec3(.09,.23,.12),v);
+    glass+=vec3(.74,.63,.23)*warmth+vec3(.31,.35,.14)*(grain-.5);
+    // Opaque bronze ribs, rim, leaves and three pointed arches per pane.
+    float arch=abs(u-.20*(1.-pow(v/.285,2.)));
+    arch=min(arch,abs(abs(u-.34)-.135*(1.-pow(v/.18,2.))));
+    float edge=min(.5-u,v*.55);
+    float leaf=abs(u-.19*sin(4.5*(v-.285)));
+    float feather=clamp(fwidth(u)+fwidth(v),.002,.05);
+    float metal=1.-smoothstep(.0,feather,min(min(edge-.018,arch-.006),leaf-.003));
+    float grazing=pow(1.-min(1.,abs(dot(n,V))),3.);
+    vec4 pane=vec4(glass+grazing*.12,.77+grazing*.11+grain*.10);
+    return mix(pane,vec4(.29,.18,.09,1.),metal);
+}
 void main() {
     vec3 sun=normalize(vec3(.61,-.22,1.));
     vec3 V=normalize(eye-world), n=normalize(N);
+    if (shape==4) {
+        color=jadePane(V,n);
+        return;
+    }
     if (shape==0) {
         float bevel = min(.65,min(extent.x,min(extent.y,extent.z))*.24);
         vec3 edge = max(abs(local)-extent+bevel,0.);

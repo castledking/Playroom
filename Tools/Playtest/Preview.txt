@@ -1,13 +1,16 @@
-PLAYROOM 0.2.0  /  Desktop Preview 2
+PLAYROOM 0.3.0  /  Desktop Preview 3
 
 Extract the whole ZIP. Open PlayroomPreview on Windows or PlayroomPreview.app on Mac.
 This playtest uses the shared Playroom sandbox and a lightweight OpenGL renderer.
 It has simpler lighting and materials than the Unreal edition. A graphics driver
 with OpenGL 3.3 support (4.1 on Mac) and a mouse and keyboard are recommended.
 
-Select Play Grand Tour to start the trains, or open a new room to build.
+Select Play Grand Tour or Play City Express to start the trains.
+City Express opens in the building camera. Press B to walk.
 Use WASD to walk, the mouse to look, H for controls, Esc for the menu
 and F11 for fullscreen. F5 saves your layout and F9 opens the selected slot.
+Choose Autosaves from the title or pause menu, then choose a version.
+The three newest copies across all slots are kept separately from manual saves.
 
 Ctrl+click to select individual pieces, or Ctrl+Shift+click an end track to
 select the connected line with its supports and trains. Press E to move it,

@@ -11,6 +11,7 @@ public class Playroom : ModuleRules
         });
         // The playable title scene is read from the pak, never from a user slot.
         RuntimeDependencies.Add("$(ProjectDir)/Examples/GrandTourR40.sav", StagedFileType.UFS);
+        RuntimeDependencies.Add("$(ProjectDir)/Examples/CityExpress.sav", StagedFileType.UFS);
         CppStandard = CppStandardVersion.Cpp20;
         PublicDependencyModuleNames.AddRange(new[] {
             "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput"

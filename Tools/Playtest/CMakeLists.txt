@@ -32,24 +32,26 @@ elseif(APPLE)
         MACOSX_BUNDLE_ICON_FILE Playroom.icns
         MACOSX_BUNDLE_BUNDLE_NAME "Playroom Preview"
         MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.castledking.PlayroomPreview"
-        MACOSX_BUNDLE_BUNDLE_VERSION "2"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.2.0")
+        MACOSX_BUNDLE_BUNDLE_VERSION "3"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.3.0")
 endif()
 
 # Keep the example beside the executable (in Resources on Mac). Build it
 # separately from the test fixture so CTest never modifies a signed app.
-set(tour "${CMAKE_CURRENT_BINARY_DIR}/GrandTour.bin")
-add_custom_command(OUTPUT "${tour}" COMMAND MakeGrandTour "${tour}" DEPENDS MakeGrandTour VERBATIM)
-if(APPLE)
-    set_source_files_properties("${tour}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    target_sources(playtest PRIVATE "${tour}")
-else()
-    add_custom_target(playtest_tour DEPENDS "${tour}")
-    add_dependencies(playtest playtest_tour)
-    add_custom_command(TARGET playtest POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${tour}" "$<TARGET_FILE_DIR:playtest>/GrandTour.bin" VERBATIM)
-    install(FILES "${tour}" DESTINATION .)
-endif()
+foreach(example GrandTour CityExpress)
+    set(tour "${CMAKE_CURRENT_BINARY_DIR}/${example}.bin")
+    add_custom_command(OUTPUT "${tour}" COMMAND Make${example} "${tour}" DEPENDS Make${example} VERBATIM)
+    if(APPLE)
+        set_source_files_properties("${tour}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(playtest PRIVATE "${tour}")
+    else()
+        add_custom_target(playtest_${example} DEPENDS "${tour}")
+        add_dependencies(playtest playtest_${example})
+        add_custom_command(TARGET playtest POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${tour}" "$<TARGET_FILE_DIR:playtest>/${example}.bin" VERBATIM)
+        install(FILES "${tour}" DESTINATION .)
+    endif()
+endforeach()
 install(TARGETS playtest BUNDLE DESTINATION . RUNTIME DESTINATION .)
 install(FILES Preview.txt DESTINATION . RENAME README.txt)
 

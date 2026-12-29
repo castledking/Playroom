@@ -44,6 +44,8 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
                                                     {"crossing.compact", "Compact crossing  /  20 cm"},
                                                     {"bridge", "Bridge"},
                                                     {"station", "Station"},
+                                                    {"grand.station", "Grand Central Station"},
+                                                    {"city", "City Center  /  Yellow tower crossing"},
                                                     {"half", "Half straight  /  10 cm"},
                                                     {"tower", "Double tower  /  Clock tower"},
                                                     {"bridge.red", "Red suspension bridge"},
@@ -56,12 +58,15 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
                                                     {"mountain", "Mountain"}};
     for (const auto& [key, def] : rails()) {
         const bool structure = isBridge(key) || key == "station" || isIncline(key) || tunnelHill(key) ||
-                               key == "tower" || key == "mountain";
+                               key == "tower" || key == "mountain" || cityLandmark(key);
         const auto family = railFamily(key);
         const bool onePerLayout = key == "tower" || key == "mountain" || family == "incline.mountain";
-        std::string label = labels.count(family) ? labels.at(family)
+        const auto profile = railProfile(key);
+        std::string label = labels.count(profile) ? labels.at(profile)
                            : (room.railLabels.count(key) ? room.railLabels.at(key) : key);
-        if (family != key) {
+        if (profile != family) {
+            label = "Gray " + label;
+        } else if (family != key) {
             label = "Legacy R38  /  " + (family == "curve" ? std::string("Curve  /  45 degrees") : label);
         }
         add({key, label,
@@ -81,6 +86,8 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
     add({"strut", "Strut  /  Two legs, 12 cm", "structures", strutShapes()});
     add({"engine", "Motor locomotive", "trains", vehicleShapes(true), VehicleRole::Engine});
     add({"car", "Passenger carriage", "trains", vehicleShapes(false), VehicleRole::Carriage});
+    add({"express", "Express locomotive", "trains", expressShapes(true), VehicleRole::Engine});
+    add({"coach", "Express passenger coach", "trains", expressShapes(false), VehicleRole::Carriage});
     notice("Welcome home     /     Find the low door on the right     /     H  controls");
 }
 
@@ -165,6 +172,7 @@ void Sandbox::notice(const std::string& message) {
     toastTime = 3.2;
 }
 void Sandbox::checkpoint() {
+    ++edits;
     if (history.size() >= 64) {
         history.pop_front();
     }
@@ -252,6 +260,7 @@ void Sandbox::undo(bool redo) {
     clearMarks();
     dst.push_back(std::move(state));
     state = std::move(src.back());
+    ++edits;
     src.pop_back();
     rebuild();
     if (!canStand(feet, crouched ? 108 : 174, doorYaw)) {
@@ -421,6 +430,7 @@ bool Sandbox::operate(Id id) {
     }
     if (auto* engine = engineFor(id)) {
         engine->running = !engine->running;
+        ++edits;
         selected = engine->id;
         notice(engine->running ? "Motor on     /     X  reverse     V  camera" : "Motor stopped");
         return true;

@@ -13,6 +13,7 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
+#include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Misc/CommandLine.h"
@@ -52,6 +53,65 @@ APlayroomPawn::APlayroomPawn()
 
 namespace
 {
+FString AutosavePath(int32 Slot, int32 Index)
+{
+    return FPaths::ProjectSavedDir() / TEXT("SaveGames/Autosaves") /
+           FString::Printf(TEXT("Playroom_%d_%d.sav"), Slot, Index + 1);
+}
+
+play::SlotInfo ReadAutosaveInfo(int32 Slot, int32 Index)
+{
+    const FString Path = AutosavePath(Slot, Index);
+    auto& Files = IFileManager::Get();
+    if (!Files.FileExists(*Path))
+    {
+        return {};
+    }
+    const auto Time = Files.GetTimeStamp(*Path);
+    return {true, TCHAR_TO_UTF8(*Time.ToString(TEXT("%Y-%m-%d  %H:%M:%S UTC"))), Time.GetTicks()};
+}
+
+bool WriteAutosave(int32 Slot, const std::vector<uint8_t>& Bytes)
+{
+    auto* Save = CastChecked<UPlayroomSave>(UGameplayStatics::CreateSaveGameObject(UPlayroomSave::StaticClass()));
+    Save->Layout.Append(Bytes.data(), int32(Bytes.size()));
+    TArray<uint8> Buffer;
+    if (!UGameplayStatics::SaveGameToMemory(Save, Buffer))
+    {
+        return false;
+    }
+    auto& Files = IFileManager::Get();
+    auto Write = [&](int32 Index, const play::SlotInfo& Latest)
+    {
+        const FString Path = AutosavePath(Slot, Index);
+        const FString Temp = Path + TEXT(".tmp");
+        if (Files.MakeDirectory(*FPaths::GetPath(Path), true) && FFileHelper::SaveArrayToFile(Buffer, *Temp))
+        {
+            // Unreal reports whole seconds on Linux. Two quick pauses must
+            // still put the last edit first when the game is restarted.
+            if (Latest.occupied && Files.GetTimeStamp(*Temp).GetTicks() <= Latest.ticks)
+            {
+                Files.SetTimeStamp(*Temp, FDateTime(Latest.ticks) + FTimespan::FromSeconds(1));
+            }
+            if (Files.Move(*Path, *Temp, true))
+            {
+                return true;
+            }
+        }
+        Files.Delete(*Temp);
+        return false;
+    };
+    auto Remove = [&](int32 OldSlot, int32 Index)
+    {
+        const FString Path = AutosavePath(OldSlot, Index);
+        if (!Files.Delete(*Path))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Could not remove old autosave %s"), *Path);
+        }
+    };
+    return play::rotateAutosaves(Slot, ReadAutosaveInfo, Write, Remove);
+}
+
 bool ControlHeld(const APlayerController* PC)
 {
     return PC && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl));
@@ -135,17 +195,23 @@ void APlayroomPawn::BeginPlay()
     if (!Survey)
     {
         InitialLayout = Session->save();
-        TArray<uint8> Template;
-        if (FFileHelper::LoadFileToArray(Template, *(FPaths::ProjectDir() / TEXT("Examples/GrandTourR40.sav"))))
+        auto ReadExample = [](const TCHAR* Name, std::vector<uint8_t>& Layout)
         {
+            TArray<uint8> Template;
+            if (!FFileHelper::LoadFileToArray(Template, *(FPaths::ProjectDir() / TEXT("Examples") / Name)))
+            {
+                return;
+            }
             if (auto* Save = Cast<UPlayroomSave>(UGameplayStatics::LoadGameFromMemory(Template)))
             {
                 if (!Save->Layout.IsEmpty())
                 {
-                    GrandTour.assign(Save->Layout.GetData(), Save->Layout.GetData() + Save->Layout.Num());
+                    Layout.assign(Save->Layout.GetData(), Save->Layout.GetData() + Save->Layout.Num());
                 }
             }
-        }
+        };
+        ReadExample(TEXT("GrandTourR40.sav"), GrandTour);
+        ReadExample(TEXT("CityExpress.sav"), CityExpress);
         ShowTitle();
     }
     UpdateScene();
@@ -153,6 +219,7 @@ void APlayroomPawn::BeginPlay()
 
 void APlayroomPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
+    CaptureAutosave();
     if (APlayerController* PC = Cast<APlayerController>(GetController()))
     {
         if (auto* InputSystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
@@ -277,11 +344,16 @@ void APlayroomPawn::Input(const FInputActionValue& Value, FString Code)
     }
     else if (Code == TEXT("escape") && Session->canPause())
     {
+        CaptureAutosave();
         RefreshSlots();
         Menu.show(false, Session->slot());
     }
     else if (Code == TEXT("f5") || Code == TEXT("f9"))
     {
+        if (Code == TEXT("f9"))
+        {
+            CaptureAutosave();
+        }
         RefreshSlots();
         ApplyMenu(Menu.quick(Code == TEXT("f5") ? play::MenuCommand::Save : play::MenuCommand::Load, Session->slot()));
     }
@@ -404,6 +476,10 @@ void APlayroomPawn::Tick(float DeltaSeconds)
     if (!Menu.open() || Menu.title())
     {
         Session->tick(DeltaSeconds, Move);
+        if (!Menu.open() && !Survey && Recovery.due(*Session, DeltaSeconds))
+        {
+            CaptureAutosave();
+        }
     }
     Move = {};
     UpdateScene();
@@ -493,6 +569,7 @@ bool APlayroomPawn::SaveLayout(int32 Slot)
     if (bSaved)
     {
         Session->setSlot(Slot);
+        Recovery.start(*Session);
     }
     Session->notice(bSaved ? "Layout saved   ·   Slot " + std::to_string(Slot) : "Could not save this layout");
     return bSaved;
@@ -506,6 +583,11 @@ bool APlayroomPawn::LoadLayout(int32 Slot)
     }
     auto* Save =
         Cast<UPlayroomSave>(UGameplayStatics::LoadGameFromSlot(FString::Printf(TEXT("Playroom_%d"), Slot), 0));
+    return RestoreLayout(Save, Slot);
+}
+
+bool APlayroomPawn::RestoreLayout(UPlayroomSave* Save, int32 Slot)
+{
     if (!Save || Save->Layout.IsEmpty() || Save->Layout.Num() > 16 * 1024 * 1024)
     {
         Session->notice("No readable layout in this slot");
@@ -517,11 +599,22 @@ bool APlayroomPawn::LoadLayout(int32 Slot)
         return false;
     }
     Session->setSlot(Slot);
+    Recovery.start(*Session);
     return true;
+}
+
+void APlayroomPawn::CaptureAutosave()
+{
+    if (Session && !Survey && !Menu.title() && !Recovery.capture(*Session, WriteAutosave))
+    {
+        Session->notice("Could not write autosave.");
+        UE_LOG(LogTemp, Warning, TEXT("Failed to write autosave for slot %d"), Recovery.slot());
+    }
 }
 
 void APlayroomPawn::RefreshSlots()
 {
+    Menu.autosaves = play::recentAutosaves(ReadAutosaveInfo);
     for (int32 Slot = 1; Slot <= 9; ++Slot)
     {
         const FString Name = FString::Printf(TEXT("Playroom_%d"), Slot);
@@ -541,8 +634,10 @@ void APlayroomPawn::RefreshSlots()
 
 void APlayroomPawn::ShowTitle()
 {
+    Recovery.stop();
     RefreshSlots();
     Menu.tourAvailable = !GrandTour.empty() && Session->load(GrandTour);
+    Menu.cityAvailable = !CityExpress.empty();
     if (!Menu.tourAvailable)
     {
         Session->load(InitialLayout);
@@ -559,14 +654,12 @@ void APlayroomPawn::ApplyMenu(play::MenuCommand Command)
         return;
     case Cmd::NewRoom:
     case Cmd::Tour:
-        if (!Session->load(Command == Cmd::Tour ? GrandTour : InitialLayout))
+    case Cmd::CityExpress:
+        if (!Menu.start(*Session, Command, InitialLayout, GrandTour, CityExpress))
         {
-            Menu.error = "Could not open this layout.";
             return;
         }
-        Session->setSlot(Menu.firstEmpty());
-        Session->notice(Command == Cmd::Tour ? "Grand Tour   ·   Aim at a train and press V to ride"
-                                            : "Welcome home   ·   Tab for toys   ·   H for controls");
+        Recovery.start(*Session);
         break;
     case Cmd::Save:
         if (!SaveLayout(Menu.slot()))
@@ -582,6 +675,20 @@ void APlayroomPawn::ApplyMenu(play::MenuCommand Command)
             return;
         }
         break;
+    case Cmd::RestoreAuto:
+    {
+        const FString Path = AutosavePath(Menu.slot(), Menu.autoIndex());
+        const int64 Size = IFileManager::Get().FileSize(*Path);
+        TArray<uint8> Bytes;
+        if (Size <= 0 || Size > 17 * 1024 * 1024 || !FFileHelper::LoadFileToArray(Bytes, *Path) ||
+            !RestoreLayout(Cast<UPlayroomSave>(UGameplayStatics::LoadGameFromMemory(Bytes)), Menu.slot()))
+        {
+            Menu.error = "Cannot open this autosave. Try another version.";
+            return;
+        }
+        Session->notice("Restored autosave for slot " + std::to_string(Menu.slot()));
+        break;
+    }
     case Cmd::Controls:
         Session->press("h");
         return;

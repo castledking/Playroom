@@ -16,7 +16,8 @@ def run(command):
 
 
 def prepare(base):
-    assets = [root / "Content/Playroom" / f"{name}.uasset" for name in ("M_Surface", "M_Preview", "M_Lamp", "M_Track")]
+    assets = [root / "Content/Playroom" / f"{name}.uasset"
+              for name in ("M_Surface", "M_Preview", "M_Lamp", "M_JadeGlass", "M_Track")]
     if all(asset.is_file() for asset in assets):
         return
     # MaterialEditingLibrary.recompile_material requires a renderer in UE 5.9.

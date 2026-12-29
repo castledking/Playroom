@@ -332,9 +332,10 @@ void gameMenu(double aspect) {
     menu.press("right");
     REQUIRE(menu.press("enter") == Cmd::Load && menu.slot() == 7);
     menu.show(false, 7);
-    menu.press("5");
-    REQUIRE(menu.press("escape") == Cmd::None && menu.open());
+    REQUIRE(menu.press("5") == Cmd::Controls);
     menu.press("6");
+    REQUIRE(menu.press("escape") == Cmd::None && menu.open());
+    menu.press("7");
     menu.press("right");
     REQUIRE(menu.press("enter") == Cmd::Quit);
     menu.close();
@@ -346,12 +347,96 @@ void gameMenu(double aspect) {
     menu.press("right");
     REQUIRE(menu.press("enter") == Cmd::Load && menu.slot() == 7);
 }
+
+void autosaveMenu(double aspect) {
+    using Cmd = MenuCommand;
+    GameMenu menu;
+    Frame f;
+    auto click = [&](UiAction action, int index = -1) {
+        menu.draw(f, aspect);
+        const auto cell = region(f, action, index);
+        const double scale = hudScale(aspect, 1.);
+        return menu.pointer((cell.x + cell.w / 2) * scale / aspect, (cell.y + cell.h / 2) * scale, aspect, true);
+    };
+    menu.tourAvailable = menu.cityAvailable = true;
+    menu.show(true, 1);
+    REQUIRE(menu.press("5") == Cmd::None);
+    for (const auto* key : {"up", "end", "wheeldown", "1", "enter", "space"}) {
+        REQUIRE(menu.press(key) == Cmd::None);
+    }
+    menu.draw(f, aspect);
+    REQUIRE(f.controls.size() == 1 && f.controls.front().action == UiAction::Close);
+    REQUIRE(
+        std::any_of(f.hud.begin(), f.hud.end(), [](const Ink& ink) { return ink.text == "No autosaves yet."; }));
+    REQUIRE(click(UiAction::Close) == Cmd::None);
+
+    // The physical file indices differ from the row numbers after rotation.
+    menu.autosaves = {{8, 2, {true, "2026-04-05  10:02:00 UTC", 90}},
+                      {3, 0, {true, "2026-04-05  10:01:00 UTC", 50}},
+                      {8, 1, {true, "2026-04-05  10:00:00 UTC", 20}}};
+    REQUIRE(menu.firstEmpty() == 1 && menu.press("enter") == Cmd::NewRoom);
+    REQUIRE(menu.press("3") == Cmd::CityExpress);
+    REQUIRE(menu.press("4") == Cmd::None); // Load only offers manual saves.
+    REQUIRE(menu.press("3") == Cmd::None && !menu.error.empty());
+    menu.press("escape");
+    REQUIRE(menu.press("5") == Cmd::None);
+    menu.draw(f, aspect);
+    REQUIRE(f.controls.size() == 4); // Three versions and Back.
+    for (int i = 0; i < 3; ++i) {
+        const auto row = region(f, UiAction::Choose, i);
+        auto contains = [&](const std::string& text) {
+            return std::any_of(f.hud.begin(), f.hud.end(), [&](const Ink& ink) {
+                return ink.text == text && ink.y >= row.y && ink.y + ink.h <= row.y + row.h;
+            });
+        };
+        REQUIRE(contains("Slot " + std::to_string(menu.autosaves[i].slot)));
+        REQUIRE(contains(menu.autosaves[i].file.stamp));
+        REQUIRE(contains("Latest") == (i == 0));
+    }
+    REQUIRE(menu.press("enter") == Cmd::RestoreAuto && menu.slot() == 8 && menu.autoIndex() == 2);
+    REQUIRE(menu.press("4") == Cmd::None);
+    REQUIRE(menu.press("2") == Cmd::RestoreAuto && menu.slot() == 3 && menu.autoIndex() == 0);
+    menu.press("rmb");
+    REQUIRE(menu.press("enter") == Cmd::NewRoom);
+
+    menu.slots[6] = {true, "Manual", 10};
+    menu.show(true, 1);
+    REQUIRE(menu.press("enter") == Cmd::Load && menu.slot() == 7);
+    REQUIRE(click(UiAction::Choose, 5) == Cmd::None);
+    REQUIRE(click(UiAction::Choose, 2) == Cmd::RestoreAuto && menu.slot() == 8 && menu.autoIndex() == 1);
+    REQUIRE(click(UiAction::Close) == Cmd::None);
+    REQUIRE(menu.press("enter") == Cmd::Load && menu.slot() == 7);
+
+    menu.show(false, 3);
+    REQUIRE(menu.press("4") == Cmd::None);
+    REQUIRE(menu.press("enter") == Cmd::None && menu.slot() == 8); // Latest, even when paused in another slot.
+    menu.press("escape");
+    menu.press("down");
+    REQUIRE(menu.press("enter") == Cmd::None); // Ask before replacing the current room.
+    REQUIRE(menu.press("enter") == Cmd::None); // Cancel returns to the same version.
+    REQUIRE(menu.press("enter") == Cmd::None);
+    menu.press("right");
+    REQUIRE(menu.press("enter") == Cmd::RestoreAuto && menu.slot() == 3 && menu.autoIndex() == 0);
+    menu.press("escape");
+    REQUIRE(menu.press("enter") == Cmd::Resume);
+
+    menu.autosaves.resize(1);
+    menu.show(true, 1);
+    menu.press("6");
+    REQUIRE(menu.press("2") == Cmd::None);
+    menu.press("wheelup");
+    REQUIRE(menu.press("enter") == Cmd::RestoreAuto && menu.slot() == 8 && menu.autoIndex() == 2);
+    menu.close();
+    REQUIRE(menu.quick(Cmd::RestoreAuto, 3) == Cmd::None && !menu.open());
+    REQUIRE(menu.quick(Cmd::Save, 3) == Cmd::Save && menu.slot() == 3);
+}
 } // namespace
 
 int main() {
     for (double aspect : {9. / 16, 4. / 3, wide, 21. / 9}) {
         physicalTotes(aspect);
         gameMenu(aspect);
+        autosaveMenu(aspect);
     }
     keyboardAndPages();
     filtersAndStorage();

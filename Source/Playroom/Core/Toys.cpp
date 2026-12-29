@@ -410,15 +410,15 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
     const auto& def = entry->second;
     Kit kit;
     const bool suspension = isSuspension(key);
-    const bool ramp = isIncline(key);
+    const bool ramp = isIncline(key), gray = grayTrack(key);
     const bool guarded = ramp || (raised && hasRaisedVariant(key));
     for (int index = 0; index < static_cast<int>(def.paths.size()); ++index) {
         const auto& path = def.paths[index];
         const bool elevated = guarded || suspension || key == "bridge" || path.sample(0).pos.z >= railRise;
-        const unsigned rail =
-            def.switchPort >= 0 ? (index == branch ? amber : 0x885531) : (elevated ? mint : pale);
-        roadbed(kit, path, path.to < 0 ? def.bufferLength : 0, elevated ? teal : 0xc7894b,
-                elevated ? 0x286f65 : 0xae6936, rail);
+        const unsigned rail = def.switchPort >= 0 ? (index == branch ? amber : gray ? 0x526270 : 0x885531)
+                                                  : (gray ? 0xcdd8dd : elevated ? mint : pale);
+        roadbed(kit, path, path.to < 0 ? def.bufferLength : 0, gray ? 0x78848d : elevated ? teal : 0xc7894b,
+                gray ? 0x97a3aa : elevated ? 0x286f65 : 0xae6936, rail);
         if (guarded) {
             guardrails(kit, path, ramp);
         }
@@ -432,7 +432,7 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
             }
         }
     }
-    const auto family = railFamily(key);
+    const auto family = railProfile(key);
     if (family == "left" || family == "right") {
         const double side = family == "left" ? 1. : -1.;
         kit.box({halfRun, side * 4.5, .8}, {5, 3, 1.6}, blue, 0, 0, 0, true);
@@ -446,16 +446,24 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
         station(kit, length);
     } else if (key == "tower") {
         clockTower(kit, length);
-    } else if (key == "mountain" || tunnelHill(key)) {
-        const auto scenery = key == "mountain" ? mountainShapes() : hillShapes(def);
+    } else if (key == "mountain" || tunnelHill(key) || cityLandmark(key)) {
+        const auto scenery = key == "city" ? cityCenterShapes()
+                           : key == "grand.station" ? grandStationShapes()
+                           : key == "mountain" ? mountainShapes() : hillShapes(def);
         kit.parts.insert(kit.parts.end(), scenery.begin(), scenery.end());
     }
     return kit.parts;
 }
 
-Shapes vehicleShapes(bool motor) {
+Shapes vehicleChassis() {
     toyart::Kit kit;
     toyart::chassis(kit);
+    return kit.parts;
+}
+
+Shapes vehicleShapes(bool motor) {
+    toyart::Kit kit;
+    kit.parts = vehicleChassis();
     if (motor) {
         toyart::locomotive(kit);
     } else {

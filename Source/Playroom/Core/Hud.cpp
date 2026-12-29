@@ -31,14 +31,21 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"incline.mountain", {"Mountain incline", cm(mountainRise) + " rise"}},
         {"mountain", {"Mountain", "Summit stop"}},
         {"station", {"Station", cm(longRun) + " platform"}},
+        {"grand.station", {"Grand Central Station", "2 lower · 1 upper"}},
+        {"city", {"City Center", "Yellow tower · 4-way"}},
+        {"express", {"Express locomotive", "Motorized"}},
+        {"coach", {"Express coach", "Passenger carriage"}},
         {"strut", {"Strut", cm(railRise) + " · stackable"}},
         {"support", {"Elevated support", cm(railRise) + " · stackable"}},
         {"engine", {"Locomotive", "Motorized"}},
         {"car", {"Passenger carriage", "Couples to train"}}};
     const auto family = railFamily(item.key);
-    const auto found = captions.find(family);
+    const auto profile = railProfile(item.key);
+    const auto found = captions.find(profile);
     Caption result = found == captions.end() ? Caption{item.label, item.category} : found->second;
-    if (family != item.key) {
+    if (profile != family) {
+        result.name = "Gray " + result.name;
+    } else if (family != item.key) {
         result.detail += " · R38";
     }
     return result;

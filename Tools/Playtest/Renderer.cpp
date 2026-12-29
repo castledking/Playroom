@@ -120,6 +120,29 @@ std::vector<Vertex> mesh(const RailDef& definition, bool raised, int branch) {
     return out;
 }
 
+// The collision proxy is a stack of solid drums. A single hollow skin
+// lets the bulbs show through without blending overlapping end caps.
+std::vector<Vertex> lampShade() {
+    std::vector<Vertex> out;
+    for (int i = 0; i < 8; ++i) {
+        const Vec3 a = Vec3{1, 0, 0}.rotated(45. * i - 22.5), b = a.rotated(45.);
+        auto pane = [&](double u, double v) -> Vertex {
+            const double angle = .31 + 1.19 * v;
+            const Vec3 point = (a * (1 - u) + b * u) * (21 * std::cos(angle)) +
+                               Vec3{0, 0, 35.4 + 17.4 * (std::sin(angle) - .305)};
+            const Vec3 normal = (a + b).unit() * std::cos(angle) + Vec3{0, 0, std::sin(angle)};
+            // Carry width-weighted U in the tint attribute so lines stay
+            // continuous across each panel's tapering triangular strips.
+            return {point, normal, Vec3{u * std::cos(angle), v, std::cos(angle)}};
+        };
+        for (int j = 0; j < 12; ++j) {
+            const double lo = j / 12., hi = (j + 1) / 12.;
+            out.insert(out.end(), {pane(0, lo), pane(1, lo), pane(1, hi), pane(0, lo), pane(1, hi), pane(0, hi)});
+        }
+    }
+    return out;
+}
+
 // Share one instance buffer per primitive or unique mould, regardless of
 // how many times that track is placed in the room.
 struct Instance {
@@ -142,9 +165,39 @@ struct Batch {
     ~Batch() { glDeleteBuffers(1, &buffer); }
 };
 using Primitives = std::array<Batch, 3>;
+void appendLamp(Primitives& group, Batch& shades, Pose desk) {
+    const auto basis = orientation(desk.yaw, 0);
+    const Vec3 center = desk.world(Room::deskLamp);
+    shades.items.push_back({center, basis.x, basis.y, basis.z, Vec3{1, 1, 1}, 0});
+    constexpr unsigned bronze = 0x634530, brass = 0xb28445, bulb = 0xffdd92;
+    auto solid = [&](Form form, double x, double z, Vec3 radius, unsigned color, bool horizontal = false) {
+        const auto axis = horizontal ? orientation(desk.yaw, 90) : basis;
+        group[int(form)].items.push_back({center + basis.apply({x, 0, z}), axis.x * radius.x, axis.y * radius.y,
+                                          axis.z * radius.z, rgb(color), color == bulb ? -2.f : 0.f});
+    };
+    solid(Form::Cylinder, 0, 1.5, {10.4, 10.4, 1.5}, bronze);
+    solid(Form::Cylinder, 0, 3, {9, 9, .2}, brass);
+    solid(Form::Sphere, 0, 3.2, {8, 8, 4}, bronze);
+    solid(Form::Cylinder, 0, 26, {1.4, 1.4, 21.5}, bronze);
+    solid(Form::Cylinder, 0, 7, {3.2, 3.2, 1.1}, bronze);
+    solid(Form::Cylinder, 0, 8.2, {3.1, 3.1, .18}, brass);
+    solid(Form::Cylinder, 0, 27, {2.2, 2.2, 1.5}, bronze);
+    solid(Form::Cylinder, 0, 28.5, {2.3, 2.3, .16}, brass);
+    solid(Form::Cylinder, 0, 47.8, {3, 3, .55}, bronze);
+    solid(Form::Cylinder, 0, 48.5, {2, 2, .2}, brass);
+    solid(Form::Sphere, 0, 50, {1.1, 1.1, 3}, bronze);
+    for (double side : {-1., 1.}) {
+        solid(Form::Cylinder, 4.6 * side, 34.15, {.75, .75, 4.6}, bronze, true);
+        solid(Form::Cylinder, 7.8 * side, 34.15, {1.8, 1.8, 1.3}, brass, true);
+        solid(Form::Sphere, 11.7 * side, 34.15, {3, 1.55, 1.55}, bulb);
+        solid(Form::Cylinder, 8 * side, 28, {.12, .12, 6}, brass);
+        solid(Form::Sphere, 8 * side, 20, {.72, .72, 2}, brass);
+    }
+}
+
 void appendShapes(Primitives& group, const Part& part, const Basis& parent, bool hasSurface) {
     for (const auto& s : *part.shapes) {
-        if (hasSurface && s.trackProxy) {
+        if ((hasSurface && s.trackProxy) || (s.lampProxy && part.model == "desk")) {
             continue;
         }
         const Vec3 pos = part.pose.pos + parent.apply(s.center);
@@ -355,6 +408,8 @@ struct FontCache {
 
 struct Renderer::Impl {
     Mesh meshes[3];
+    Mesh shade;
+    Batch shades;
     TrackCache trackCache;
     Group stationary, moving, ghost;
     unsigned revision = ~0u;
@@ -385,6 +440,7 @@ struct Renderer::Impl {
         for (int i = 0; i < 3; ++i) {
             meshes[i].init(mesh(Form(i)));
         }
+        shade.init(lampShade());
         glGenVertexArrays(1, &quad);
         glGenFramebuffers(1, &fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -439,6 +495,7 @@ struct Renderer::Impl {
         ghost.clear();
         if (dirty) {
             stationary.clear();
+            shades.items.clear();
             deskLight = {0, 0, -10000};
         }
         for (const auto& part : frame.parts) {
@@ -450,12 +507,14 @@ struct Renderer::Impl {
             } else if (dirty) {
                 if (part.model == "desk") {
                     deskLight = part.pose.world(Room::deskLight);
+                    appendLamp(stationary.primitives, shades, part.pose);
                 }
                 stationary.append(part, trackCache);
             }
         }
         if (dirty) {
             stationary.upload();
+            shades.upload();
         }
         moving.upload();
         ghost.upload();
@@ -493,6 +552,14 @@ struct Renderer::Impl {
         stationary.draw(meshes, shape);
         moving.draw(meshes, shape);
         glEnable(GL_BLEND);
+        if (!shades.items.empty()) {
+            // Convex, open-bottom shades. Blend the far panes before the near ones.
+            glUniform1i(shape, 4);
+            glCullFace(GL_FRONT);
+            shade.draw(shades);
+            glCullFace(GL_BACK);
+            shade.draw(shades);
+        }
         glUniform4f(preview, valid ? .14f : 1.f, valid ? .96f : .22f, valid ? .77f : .17f, .64f);
         ghost.draw(meshes, shape);
     }

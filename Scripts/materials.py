@@ -52,11 +52,8 @@ create("M_Preview", True)
 create("M_Track", track=True)
 
 
-def create_lamp():
-    """The jade shade, metalwork and bulbs use one vertex-tinted material.
-    UV0 supplies the glow and metallic weight per vertex, in that order.
-    """
-    name = "M_Lamp"
+def create_lamp(name, glass=False):
+    """UV0 supplies glow and metallic weight. Only glass uses vertex opacity."""
     if assets.does_asset_exist(f"{folder}/{name}"):
         return
     mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
@@ -64,6 +61,10 @@ def create_lamp():
     if not mat:
         raise RuntimeError("Cannot create desk lamp material")
     mat.set_editor_property("two_sided", True)
+    if glass:
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        mat.set_editor_property("translucency_lighting_mode",
+                                unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
 
     def node(kind, x, y, **kwargs):
         result = library.create_material_expression(mat, kind, x, y)
@@ -76,6 +77,8 @@ def create_lamp():
             raise RuntimeError(f"Failed to connect {source} to {target}")
 
     tint = node(unreal.MaterialExpressionVertexColor, -850, -260)
+    if glass and not library.connect_material_property(tint, "A", unreal.MaterialProperty.MP_OPACITY):
+        raise RuntimeError("Cannot connect glass opacity")
     props = node(unreal.MaterialExpressionTextureCoordinate, -850, 30)
     glow = node(unreal.MaterialExpressionComponentMask, -625, 30, r=True, g=False, b=False, a=False)
     metal = node(unreal.MaterialExpressionComponentMask, -625, 190, r=False, g=True, b=False, a=False)
@@ -98,4 +101,5 @@ def create_lamp():
         raise RuntimeError("Cannot save desk lamp material")
 
 
-create_lamp()
+create_lamp("M_Lamp")
+create_lamp("M_JadeGlass", glass=True)

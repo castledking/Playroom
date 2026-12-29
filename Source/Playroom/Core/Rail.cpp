@@ -4,6 +4,8 @@ namespace play {
 namespace {
 constexpr double seam = 0.001; // centimetres and degrees
 constexpr double oldRadius = 38.;
+constexpr const char* grayProfiles[]{"half", "short", "long", "curve", "left", "right",
+                                            "crossing", "crossing.compact", "stop"};
 bool changedFamily(const std::string& key) {
     return key == "curve" || key == "left" || key == "right" || key == "hill.curve" || key == "incline.left" ||
            key == "incline.right" || key == "incline.mountain";
@@ -106,6 +108,15 @@ std::string legacyKey(const std::string& key) {
 }
 std::string railFamily(const std::string& key) {
     return key.starts_with("legacy.") && changedFamily(key.substr(7)) ? key.substr(7) : key;
+}
+std::string railProfile(const std::string& key) {
+    if (key.starts_with("gray.")) {
+        const auto profile = key.substr(5);
+        if (std::find(std::begin(grayProfiles), std::end(grayProfiles), profile) != std::end(grayProfiles)) {
+            return profile;
+        }
+    }
+    return railFamily(key);
 }
 
 Path::Path(int start, int end) : from(start), to(end), length(0), traffic(Traffic::Both) {}
@@ -225,6 +236,18 @@ std::map<std::string, RailDef>& registry() {
         crossing.ports.push_back({{half, half, 0}, 90});
         crossing.paths.push_back(line(2, 3, crossing.ports[2].pos, crossing.ports[3].pos));
         add(std::move(crossing));
+        // One line passes through the red portal. The cross street is in front of it.
+        const Vec3 left{cityCrossingX, -half}, right{cityCrossingX, half};
+        RailDef city = straight("city", longRun);
+        city.ports.push_back({left, -90});
+        city.ports.push_back({right, 90});
+        city.paths.push_back(line(2, 3, left, right));
+        add(std::move(city));
+        // Two parallel platforms below an independent elevated through line.
+        const Vec3 a{0, -halfRun}, b{longRun, -halfRun}, c{0, halfRun}, d{longRun, halfRun};
+        const Vec3 e{half, -half, railRise}, f{half, half, railRise};
+        add({"grand.station", {{a, 180}, {b, 0}, {c, 180}, {d, 0}, {e, -90}, {f, 90}},
+             {line(0, 1, a, b), line(2, 3, c, d), line(4, 5, e, f)}});
         // A tower contributes only the upper diamond. Any line under it is independent.
         add(compactCrossing("tower", railRise));
         add(compactCrossing("crossing.compact", 0));
@@ -237,6 +260,11 @@ std::map<std::string, RailDef>& registry() {
             add(std::move(def));
         }
         add({"stop", {{{}, 180}}, {line(0, -1, {}, {12, 0, 0})}, -1, 8});
+        for (const char* profile : grayProfiles) {
+            auto gray = result.at(profile);
+            gray.key = "gray." + gray.key;
+            add(std::move(gray));
+        }
         return result;
     }();
     return defs;
@@ -262,7 +290,8 @@ const std::map<std::string, RailDef>& rails() {
 
 bool registerRail(RailDef def) {
     if (!identifier(def.key) || def.key.starts_with("bin.") || def.key == "engine" || def.key == "car" ||
-        def.key == "support" || def.key == "strut" || def.ports.empty() || def.ports.size() > 64 ||
+        def.key == "express" || def.key == "coach" || def.key == "support" || def.key == "strut" ||
+        def.ports.empty() || def.ports.size() > 64 ||
         def.paths.empty() || def.paths.size() > 64 || def.switchPort < -1 ||
         def.switchPort >= static_cast<int>(def.ports.size()) || (def.switchPort >= 0 && def.paths.size() != 2) ||
         !(def.bufferLength >= 0 && def.bufferLength <= 100)) {
@@ -399,6 +428,10 @@ Graph::Node::Node(const Piece& part, const RailDef& definition)
         reserve(0, shortRun, -shortRun / 2, shortRun / 2, 0, 24);
     } else if (def->key == "mountain") {
         reserve(0, 36, -12, 22, 0, 60);
+    } else if (def->key == "city") {
+        reserve(16, 38, -18.5, 18.5, 0, 44);
+    } else if (def->key == "grand.station") {
+        reserve(2, 38, -18.5, 18.5, 0, 31.2);
     } else if (def->key == "station") {
         // The platform extends to the sockets, but its canopy ends inboard.
         // Keep the opposite side free for a parallel line.

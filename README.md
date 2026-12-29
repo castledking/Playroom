@@ -1,6 +1,6 @@
 # Playroom
 
-**Version 0.2.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a two-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
+**Version 0.3.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a two-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
 
 ![Grand Tour R40 with trains on the upper and lower circuits](Docs/Screenshots/RailFitOverview.png)
 
@@ -8,14 +8,14 @@
 
 ### Linux release
 
-Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/download/v0.2.0/Playroom-Linux.AppImage)**. From the download directory, make it executable and launch it.
+Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/download/v0.3.0/Playroom-Linux.AppImage)**. From the download directory, make it executable and launch it.
 
 ```sh
 chmod +x Playroom-Linux.AppImage
 ./Playroom-Linux.AppImage
 ```
 
-The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **[Playroom-Linux.tar.gz](https://github.com/castledking/Playroom/releases/download/v0.2.0/Playroom-Linux.tar.gz)** and keep the extracted files together.
+The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **[Playroom-Linux.tar.gz](https://github.com/castledking/Playroom/releases/download/v0.3.0/Playroom-Linux.tar.gz)** and keep the extracted files together.
 
 ```sh
 tar -xzf Playroom-Linux.tar.gz
@@ -24,12 +24,12 @@ tar -xzf Playroom-Linux.tar.gz
 
 ### Windows and macOS previews
 
-Download [Desktop Preview 2](https://github.com/castledking/Playroom/releases/tag/desktop-preview-2) for your platform. Extract the entire ZIP and keep the folder together.
+Download [Desktop Preview 3](https://github.com/castledking/Playroom/releases/tag/desktop-preview-3) for your platform. Extract the entire ZIP and keep the folder together.
 
-- [Windows x64](https://github.com/castledking/Playroom/releases/download/desktop-preview-2/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
-- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/desktop-preview-2/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
+- [Windows x64](https://github.com/castledking/Playroom/releases/download/desktop-preview-3/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
+- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/desktop-preview-3/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
 
-These previews use the same C++ sandbox, Grand Tour, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
+These previews use the same C++ sandbox, Grand Tour, City Express, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
 
 ### Start playing
 
@@ -39,14 +39,20 @@ These previews use the same C++ sandbox, Grand Tour, menus and train controls wi
 | --- | --- |
 | **New playroom** | A furnished room with an empty floor. Follow the [first loop walkthrough](#build-your-first-loop) to start building. |
 | **Play Grand Tour** | An editable copy of the built-in railway. The original template is read-only. Save to a slot to keep your changes. |
-| **Load layout** | Your saved layouts in slots 1–9. |
-| **Continue** | The most recently saved slot. This option appears once you have a save. |
+| **Play City Express** | Start an editable two-train layout in the building camera. Press **B** to walk. |
+| **Load layout** | Your manual saves in slots 1–9. |
+| **Autosaves** | The three most recent recovery copies across all layouts, newest first. |
+| **Continue** | The most recent manual save. This appears once you have a manual save. |
 
 Click a menu item or use the arrow keys and **Enter**. Press **Esc** during play to pause. From there you can save, load, check controls, return to the title screen or quit. If you’re holding a piece or riding a train, **Esc** first cancels placement or leaves train view. In a menu, **Esc** goes back.
 
 ### Save your layout
 
-Saves are manual. Open **Save layout** or **Load layout** from the pause menu, then click a slot or press **1–9**. During play, **[** and **]** cycle slots, **F5** saves to the selected slot and **F9** loads it.
+For a manual save, open **Save layout** from the pause menu, then click a slot or press **1–9**. During play, **[** and **]** cycle slots, **F5** saves to the selected slot and **F9** loads it.
+
+Choose **Autosaves** from the title or pause menu, then select a version by its slot number and timestamp. **1** opens the newest version across all layouts. Restoring a copy leaves your manual saves intact. Use **Save layout** to keep a recovered version permanently.
+
+Playroom saves after five seconds without another edit, every 30 seconds while you keep building, and once a minute if only the trains are moving. Pausing also captures changes. Unchanged layouts and placement previews do not use up a version. The `Autosaves` subfolder holds three copies in total. Each new autosave replaces the oldest one, even if it came from a different slot. Cycling the manual save target leaves the source slot label unchanged until you save or load another layout.
 
 The game asks for confirmation before overwriting a saved layout or replacing the current room. **Cancel** is selected by default. To keep both versions, save to an empty slot first.
 
@@ -57,6 +63,23 @@ To use a separate profile, set `PLAYROOM_USER_DIR` to an absolute directory. The
 ```sh
 PLAYROOM_USER_DIR="$HOME/Playroom-test" ./Playroom-Linux.AppImage
 ```
+
+### Explore City Express
+
+Choose **Play City Express** on the title screen. The yellow express pulls two coaches through the red city arch and the lower station. A second train crosses the station overhead and descends to the floor on a curved ramp. Use **E** on the gray switch to send the express into the siding. At the stop, press **X** to reverse and **T** to restart.
+
+[Full layout](Docs/Screenshots/RailFitCityExpress.png) · [Grand Central Station](Docs/Screenshots/RailFitGrandCentral.png) · [City Center](Docs/Screenshots/RailFitCityCenter.png)
+
+To use these toys in another layout, press **Tab** or open the corresponding tote.
+
+| Tote | Search | What to try |
+| --- | --- | --- |
+| Structures | **Grand Central** | Right-click to choose either lower platform or the upper line, then press **F** to extend it. |
+| Structures | **City Center** | One line passes through the arch between the buildings. The other crosses the plaza. Trains go straight across in either direction. |
+| Track | **Gray** | Three lengths of straight, a curve, left and right switches, two crossings and an end stop. All connect to standard pieces. |
+| Trains | **Express** | Place the locomotive and coaches separately. Press **K** to couple a nearby coach behind the train. |
+
+These are original toy models sized to the Playroom railway. The station clock, steps and baggage chute are scenery.
 
 ### Explore Grand Tour
 
@@ -116,6 +139,7 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Control targeted or selected engine | T start/stop, X reverse, minus/plus speed, V camera. The wheel adjusts speed while aiming at a train or riding it |
 | Couple or release | Place a carriage close behind a locomotive on the rails and press K on the carriage. K again releases it and any followers |
 | Save, load, cycle nine slots | F5, F9, square brackets |
+| Restore an autosave | Esc → Autosaves → version |
 
 ### Editing a group
 
@@ -127,7 +151,7 @@ Include the track under each vehicle when copying a train with other objects. Co
 
 ### Fitting track together
 
-Interlocking rectangular seams mark the joints between track pieces. When holding a strut, aim at a raised joint. Two arrows point to the seam and the HUD reads **Snapped · Joint**. Existing layouts get these markings automatically.
+Each open end has a rectangular tab and an empty slot. When two tracks snap together, the tabs keep their own colours and the outline marks the joint. When holding a strut, aim at a raised joint. Two arrows point to the seam and the HUD reads **Snapped · Joint**. Existing layouts get these markings automatically.
 
 New curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
 
@@ -191,7 +215,7 @@ py -3 Scripts/unreal.py shipping
 
 - **build** calls Unreal Build Tool for the Development Editor target.
 - **test** runs the SaveGame, example layout and item asset tests in editor context and gameplay automation in a separate game world. It checks the JSON results in `Saved/AutomationReport/Railway` and `Saved/AutomationReport/World`. Both test processes use a null renderer.
-- **prepare** builds and regenerates any missing `M_Surface`, translucent `M_Preview` or vertex-coloured `M_Lamp` and `M_Track` materials under `Content/Playroom`. The editor Python plugin uses offscreen rendering to compile the materials. It preserves existing assets. The generation script uses the [Material Editing Library](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/MaterialEditingLibrary?application_version=5.9).
+- **prepare** builds the project and creates any missing materials under `Content/Playroom` (`M_Surface`, `M_Preview`, `M_Lamp`, `M_JadeGlass` and `M_Track`). The editor Python plugin uses offscreen rendering to compile the materials. It preserves existing assets. The generation script uses the [Material Editing Library](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/MaterialEditingLibrary?application_version=5.9).
 - **play** performs preparation and starts the editor executable with `-game`. **editor** performs preparation and opens the editor instead. Click Play to see the runtime-generated room. The empty Entry map needs no hand-placed actors. If opening the project directly, run preparation once before checking ghost transparency or cooking. Use standalone play if editor shortcuts intercept controls.
 - **package** builds a Development game, cooks the Entry map and stages the application under `Saved/StagedBuilds`.
 - **shipping** builds a Shipping game. See [Packaging](Packaging/README.md) for generating standalone release files.
@@ -208,6 +232,7 @@ Run `./play.sh --example` to open a separate profile in `Saved/ExampleProfile`. 
 | 2 | [Highlands](Examples/Highlands.sav) | Watch [two trains pass through the tower](Docs/Screenshots/ClockTower.png) and start the [mountain engine](Docs/Screenshots/Mountain.png). |
 | 3 | [Grand Tour](Examples/GrandTour.sav) | Explore the original layout with 38 cm bends. |
 | 4 | [Grand Tour R40](Examples/GrandTourR40.sav) | Explore the revised circuits with 40 cm bends and 15 loose trestles. |
+| 5 | [City Express](Examples/CityExpress.sav) | Run the express through the city and watch both trains meet at Grand Central. |
 
 ![Highlands with the double clock tower, mountain line and suspension bridges](Docs/Screenshots/Highlands.png)
 

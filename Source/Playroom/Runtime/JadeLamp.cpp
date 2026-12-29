@@ -5,6 +5,7 @@
 namespace
 {
 constexpr double Tau = 6.283185307179586;
+constexpr double BulbHeight = 34.15;
 const FVector Up(0, 0, 1);
 
 struct FFinish
@@ -26,7 +27,7 @@ FVector Radial(double Angle)
 }
 
 // Rings run counterclockwise around a profile or wire. UV0 stores emitted
-// intensity and metallic weight for the shared material, independently of tint.
+// intensity and metallic weight. Vertex alpha controls the glass opacity.
 struct FFixture
 {
     TArray<FVector> Positions, Normals;
@@ -133,7 +134,7 @@ struct FFixture
         }
     }
 
-    void Shade()
+    void Shade(FFixture& Panes)
     {
         // Eight curved panes, with a pointed arch and two smaller lights
         // below a branching leaf. All of the solder follows the glass.
@@ -157,8 +158,12 @@ struct FFixture
                     const FVector P = Pane(U, V);
                     const double Grain = FMath::PerlinNoise3D(P * .56) + .52 * FMath::PerlinNoise3D(P * 1.85);
                     const double Vein = FMath::Clamp(.18 + .69 * V + .53 * Grain + (Panel % 2) * .07, 0., 1.);
-                    FFinish Glass(0xa8cd59, .46 - .29 * V, .03);
-                    Glass.Color = FMath::Lerp(Glass.Color, FFinish(0x22482b).Color, float(Vein));
+                    // The two bulbs diffuse through the lower glass. The darker
+                    // veins and the leaded margins transmit less light.
+                    const FVector ToBulb(FMath::Abs(P.X) - 11.75, P.Y, P.Z - BulbHeight);
+                    const double Diffuse = FMath::Exp(-ToBulb.SizeSquared() / 96.);
+                    FFinish Glass(0x74aa3f, .31 - .19 * V + .63 * Diffuse, .03);
+                    Glass.Color = FMath::Lerp(Glass.Color, FFinish(0x173c2a).Color, float(Vein));
                     // Dark olive glass in the lancets contrasts with the thin brass edging.
                     const double D = FMath::Abs(U - .5);
                     const double Arch = D < .198 ? .284 * FMath::Sqrt(1 - D / .198)
@@ -171,11 +176,12 @@ struct FFixture
                     {
                         Glass.Color *= .62f;
                     }
-                    Point(P, Normal, Glass);
+                    Glass.Color.A = float(.72 + .20 * Vein + (V < Arch ? .05 : 0.));
+                    Panes.Point(P, Normal, Glass);
                 }
                 if (I)
                 {
-                    JoinRows(Columns + 1, false);
+                    Panes.JoinRows(Columns + 1, false);
                 }
             }
             Wire(Bronze, .29, 28, [&](double T) { return Pane(0, T); }, 9);
@@ -228,7 +234,7 @@ struct FFixture
             Wire(Bronze, .55, 24, [&](double T) {
                 return Axis * (1.6 + 4.6 * T) + Up * (27.5 + 6.65 * (.5 - .5 * FMath::Cos(UE_DOUBLE_PI * T)));
             }, 12);
-            const FVector Origin = Up * 34.15;
+            const FVector Origin = Up * BulbHeight;
             Turn(Bronze, {{.1,5.25},{1.24,5.6},{1.24,6.2},{1.8,6.56},{1.85,8.85},{.9,9}}, Origin, Axis, 24);
             Turn(Brass, {{1.86,8.2},{1.9,8.55},{1.85,9},{1.28,9.16}}, Origin, Axis, 24);
             Turn(Bulb, {{1.09,8.9},{1.12,9.8},{1.52,10.6},{1.57,12.9},{1.4,13.69},{.89,14.3},
@@ -257,9 +263,10 @@ struct FFixture
 
 void BuildJadeLamp(UProceduralMeshComponent& Mesh)
 {
-    FFixture Lamp;
+    FFixture Lamp, Panes;
     Lamp.Base();
-    Lamp.Shade();
+    Lamp.Shade(Panes);
     Lamp.Lights();
     Mesh.CreateMeshSection_LinearColor(0, Lamp.Positions, Lamp.Triangles, Lamp.Normals, Lamp.UV, Lamp.Colors, {}, false);
+    Mesh.CreateMeshSection_LinearColor(1, Panes.Positions, Panes.Triangles, Panes.Normals, Panes.UV, Panes.Colors, {}, false);
 }

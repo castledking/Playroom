@@ -91,6 +91,18 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
             if (Mesh->IsRegistered() && Mesh->GetNumSections() && Mesh->GetMaterial(0))
             {
                 ++Count;
+                TestTrue(TEXT("Lamp fittings remain opaque"), Mesh->GetMaterial(0)->GetBlendMode() == BLEND_Opaque);
+                TestTrue(TEXT("Jade glass has its own translucent material"),
+                         Mesh->GetMaterial(1) && Mesh->GetMaterial(1)->GetBlendMode() == BLEND_Translucent);
+                const auto* Panes = Mesh->GetProcMeshSection(1);
+                if (TestNotNull(TEXT("Lamp shade mesh"), Panes))
+                {
+                    const auto& Vertices = Panes->ProcVertexBuffer;
+                    TestTrue(TEXT("All glass vertices let some light through"), !Vertices.IsEmpty() &&
+                        std::all_of(Vertices.begin(), Vertices.end(), [](const auto& Vertex) {
+                            return Vertex.Color.A > 0 && Vertex.Color.A < 255;
+                        }));
+                }
             }
         }
         return Count;

@@ -68,7 +68,7 @@ In [Desktop previews](https://github.com/castledking/Playroom/actions/workflows/
 
 Each successful job uploads an artifact containing one ZIP and its SHA-256 checksum. Download and expand the outer ZIP first. The Windows package contains a standalone x64 executable. The Mac universal bundle targets macOS 13 or newer and includes arm64 and x86_64. Unzip into a writable directory, keeping the readme, license notices and all resources together. The Windows executable is unsigned. The Mac app is ad hoc signed and has no Apple notarization.
 
-CTest runs the shared sandbox tests and a headless title, fonts, Grand Tour, pause and resume check. Both jobs repeat the headless check on the unpacked game. The Mac job also checks the code signature and both CPU architectures. A runner without an OpenGL context can still run the headless tests. For manual testing, check the actual 3D view, input, saves and relaunch on a desktop with OpenGL 3.3 on Windows or 4.1 on Mac.
+CTest runs the shared sandbox tests and a headless check of the title screen, fonts, Grand Tour, City Express, pause, resume and autosave recovery. Both jobs repeat the headless check on the unpacked game. The Mac job also checks the code signature and both CPU architectures. A runner without an OpenGL context can still run the headless tests. For manual testing, check the actual 3D view, input, saves and relaunch on a desktop with OpenGL 3.3 on Windows or 4.1 on Mac.
 
 ### Unreal Shipping on dedicated runners
 

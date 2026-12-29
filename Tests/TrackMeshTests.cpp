@@ -70,24 +70,99 @@ Profile cap(const TrackMesh& mesh, Vec3 centre, Vec3 outward) {
     unique(deck);
     unique(heads);
     EXPECT(!base.empty() && close(base.front(), -railWidth / 2) && close(base.back(), railWidth / 2));
-    EXPECT(deck.size() == 2 && close(deck[0], -deck[1]));
-    EXPECT(deck[1] > railGauge / 2 + railHeadWidth / 2 && deck[1] < railWidth / 2); // bevel
+    // Splitting the cap around the connector adds interior vertices.
+    EXPECT(deck.size() >= 2 && close(deck.front(), -deck.back()));
+    EXPECT(deck.back() > railGauge / 2 + railHeadWidth / 2 && deck.back() < railWidth / 2); // bevel
     EXPECT(heads.size() == 4);
     EXPECT(close(heads[0] + heads[1], -railGauge) && close(heads[2] + heads[3], railGauge));
     EXPECT(close(heads[1] - heads[0], heads[3] - heads[2]));
     EXPECT(heads[1] - heads[0] > 0 && heads[1] - heads[0] < railHeadWidth);
-    return {deck[1] - deck[0], heads[1] - heads[0]};
+    return {deck.back() - deck.front(), heads[1] - heads[0]};
+}
+
+// Intersect a vertical line with the visible triangles, including undersides.
+// A painted notch or a tab made from a single top face must fail the same probes.
+void verticalHits(const TrackMesh& mesh, Vec3 point, auto visit) {
+    for (size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const auto& a = mesh.vertices[mesh.indices[i]];
+        const auto u = mesh.vertices[mesh.indices[i + 1]].position - a.position;
+        const auto v = mesh.vertices[mesh.indices[i + 2]].position - a.position;
+        const auto offset = point - a.position;
+        const double area = cross(u, v).z;
+        if (std::abs(area) < epsilon) {
+            continue;
+        }
+        const double x = cross(offset, v).z / area, y = cross(u, offset).z / area;
+        if (x >= -epsilon && y >= -epsilon && x + y <= 1 + epsilon) {
+            visit(x * u.z + y * v.z - offset.z, a);
+        }
+    }
+}
+
+struct Bed {
+    int tops = 0, bottoms = 0;
+    unsigned color = 0;
+    bool solid() const { return tops == 1 && bottoms == 1; }
+    bool empty() const { return tops == 0 && bottoms == 0; }
+};
+Bed bedAt(const TrackMesh& mesh, Vec3 point) {
+    Bed bed;
+    verticalHits(mesh, point, [&](double dz, const TrackVertex& face) {
+        if (std::abs(dz - bedTop) < .25 && face.normal.z > 0) {
+            ++bed.tops;
+            bed.color = face.color;
+        }
+        if (std::abs(dz) < .25 && face.normal.z < 0) {
+            ++bed.bottoms;
+        }
+    });
+    return bed;
+}
+
+// Viewed from above, the low end of a green ramp meets a honey straight.
+// In each cutout the visible plastic belongs to the piece across the seam.
+void joinedColors() {
+    variant = "short to incline";
+    const auto honey = trackMesh(rails().at("short"), false, 0);
+    const auto green = trackMesh(rails().at("incline"), false, 0);
+    const auto honeyTab = bedAt(honey, {shortRun + 1.03, 1.31, 0});
+    const auto greenTab = bedAt(green, {-1.03, -1.31, 0});
+    EXPECT(honeyTab.solid() && bedAt(green, {1.03, 1.31, 0}).empty());
+    EXPECT(greenTab.solid() && bedAt(honey, {shortRun - 1.03, -1.31, 0}).empty());
+    EXPECT(honeyTab.color != greenTab.color);
+    EXPECT(honeyTab.color == bedAt(honey, {shortRun - 1.03, 1.31, 0}).color);
+    EXPECT(greenTab.color == bedAt(green, {1.03, -1.31, 0}).color);
 }
 
 // Walk each socket from the outside in. Both gaps must coincide when a
 // neighbouring piece faces back at us. Only one side carries the rectangular tab.
 void connector(const TrackMesh& mesh, Vec3 centre, Vec3 inward, bool socket, bool guarded) {
     const Vec3 right{-inward.y, inward.x, 0};
+    auto probe = [&](double x, double y) { return bedAt(mesh, centre + inward * x + right * y); };
+    // Use the socket frame, even on curved and sloped tracks. Exactly one
+    // tongue must protrude at a shared switch entrance and none at a buffer.
+    for (double depth : {.23, 1.09, 1.91}) {
+        for (double lane : {.86, 1.31, 1.74}) {
+            const auto tab = probe(-depth, -lane), slot = probe(depth, lane);
+            if (socket) {
+                EXPECT(tab.solid());
+                EXPECT(slot.empty());
+            } else {
+                EXPECT(tab.empty());
+                EXPECT(slot.solid());
+            }
+            EXPECT(probe(-depth, lane).empty());
+        }
+    }
+    EXPECT(probe(-2.32, -1.31).empty());
+    EXPECT(!probe(2.32, 1.31).empty());
     std::vector<double> ends;
     unsigned ink = 0;
     for (const auto& v : mesh.vertices) {
         const Vec3 delta = v.position - centre;
-        if (close(delta.dot(inward), 0) && delta.z > bedTop + epsilon && delta.z < bedTop + .1 &&
+        // Parallel platforms can share the very same end plane.
+        if (close(delta.dot(inward), 0) && std::abs(delta.dot(right)) <= railWidth / 2 + epsilon &&
+            delta.z > bedTop + epsilon && delta.z < bedTop + .1 &&
             v.normal.z > .99) {
             ends.push_back(delta.dot(right));
             ink = v.color;
@@ -122,7 +197,7 @@ void connector(const TrackMesh& mesh, Vec3 centre, Vec3 inward, bool socket, boo
             }
             tip |= x > 1.95;
         }
-        if (close(x, 0)) {
+        if (close(x, 0) && std::abs(y) < railWidth) {
             heads += close(delta.z, railTop);
             rails += delta.z > 2 && delta.z < 4;
         }
@@ -144,24 +219,12 @@ void guardPosts(const RailDef& def, const TrackMesh& mesh, bool raised) {
         }
         ++posts;
         bool apron = false, guard = false;
-        for (size_t i = 0; i < mesh.indices.size(); i += 3) {
-            const auto a = mesh.vertices[mesh.indices[i]].position;
-            const auto u = mesh.vertices[mesh.indices[i + 1]].position - a;
-            const auto v = mesh.vertices[mesh.indices[i + 2]].position - a;
-            const auto offset = post.center - a;
-            const double area = cross(u, v).z;
-            if (std::abs(area) < epsilon) {
-                continue;
+        verticalHits(mesh, post.center, [&](double dz, const TrackVertex&) {
+            if (std::abs(dz) <= post.size.z / 2) {
+                apron |= dz < -1;
+                guard |= dz > 1;
             }
-            const double x = cross(offset, v).z / area, y = cross(u, offset).z / area;
-            if (x >= -epsilon && y >= -epsilon && x + y <= 1 + epsilon) {
-                const double dz = x * u.z + y * v.z - offset.z;
-                if (std::abs(dz) <= post.size.z / 2) {
-                    apron |= dz < -1;
-                    guard |= dz > 1;
-                }
-            }
-        }
+        });
         EXPECT(apron && guard);
     }
     EXPECT(posts >= (straight ? 4 : 2));
@@ -225,6 +288,7 @@ int main() {
             }
         }
     }
+    joinedColors();
     wheels(false);
     wheels(true);
     std::cout << "Track mesh tests passed\n";

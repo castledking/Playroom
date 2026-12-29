@@ -1,5 +1,6 @@
 #include "GameMenu.h"
 #include "HudPaint.h"
+#include "Sandbox.h"
 
 namespace play {
 using Cmd = MenuCommand;
@@ -23,10 +24,29 @@ int GameMenu::firstEmpty() const {
     return 1;
 }
 
+bool GameMenu::start(Sandbox& session, Cmd command, const std::vector<uint8_t>& initial,
+                     const std::vector<uint8_t>& tour, const std::vector<uint8_t>& city) {
+    const auto& layout = command == Cmd::CityExpress ? city : command == Cmd::Tour ? tour : initial;
+    if (!session.load(layout)) {
+        error = "Could not open this layout.";
+        return false;
+    }
+    session.setSlot(firstEmpty());
+    if (command == Cmd::CityExpress) {
+        session.enterBuildView({{202, 225, 98}, 30, -26});
+        session.notice("City Express   ·   B to walk   ·   Aim at a train and press V to ride");
+    } else {
+        session.notice(command == Cmd::Tour ? "Grand Tour   ·   Aim at a train and press V to ride"
+                                            : "Welcome home   ·   Tab for toys   ·   H for controls");
+    }
+    return true;
+}
+
 std::vector<GameMenu::Entry> GameMenu::entries() const {
     if (!atTitle) {
-        return {{Cmd::Resume, "Resume"},     {Cmd::Save, "Save layout"},   {Cmd::Load, "Load layout"},
-                {Cmd::Controls, "Controls"}, {Cmd::Title, "Title screen"}, {Cmd::Quit, "Quit game"}};
+        return {{Cmd::Resume, "Resume"},         {Cmd::Save, "Save layout"},  {Cmd::Load, "Load layout"},
+                {Cmd::RestoreAuto, "Autosaves"}, {Cmd::Controls, "Controls"}, {Cmd::Title, "Title screen"},
+                {Cmd::Quit, "Quit game"}};
     }
     std::vector<Entry> items;
     if (int recent = latest()) {
@@ -36,7 +56,11 @@ std::vector<GameMenu::Entry> GameMenu::entries() const {
     if (tourAvailable) {
         items.push_back({Cmd::Tour, "Play Grand Tour"});
     }
+    if (cityAvailable) {
+        items.push_back({Cmd::CityExpress, "Play City Express"});
+    }
     items.push_back({Cmd::Load, "Load layout"});
+    items.push_back({Cmd::RestoreAuto, "Autosaves"});
     items.push_back({Cmd::Controls, "Controls"});
     items.push_back({Cmd::Quit, "Quit game"});
     return items;
@@ -77,9 +101,10 @@ MenuCommand GameMenu::request(Cmd command) {
         error = "This slot is empty.";
         return Cmd::None;
     }
-    const bool destructive =
-        command == Cmd::Save ? slots[target - 1].occupied
-                             : !atTitle && (command == Cmd::Load || command == Cmd::Title || command == Cmd::Quit);
+    const bool destructive = command == Cmd::Save
+                                 ? slots[target - 1].occupied
+                                 : !atTitle && (command == Cmd::Load || command == Cmd::RestoreAuto ||
+                                                command == Cmd::Title || command == Cmd::Quit);
     if (!destructive) {
         return command;
     }
@@ -113,6 +138,12 @@ MenuCommand GameMenu::choose() {
         target = cursor + 1;
         return request(page == Page::Save ? Cmd::Save : Cmd::Load);
     }
+    if (page == Page::Autosaves) {
+        const auto& entry = autosaves.at(cursor);
+        target = entry.slot;
+        selectedAuto = entry.index;
+        return request(Cmd::RestoreAuto);
+    }
     if (page != Page::Main) {
         return Cmd::None;
     }
@@ -126,6 +157,11 @@ MenuCommand GameMenu::choose() {
         cursor = ((atTitle && latest()) ? latest() : active) - 1;
         return Cmd::None;
     }
+    if (command == Cmd::RestoreAuto) {
+        page = Page::Autosaves;
+        cursor = 0;
+        return Cmd::None;
+    }
     return request(command);
 }
 
@@ -137,9 +173,14 @@ MenuCommand GameMenu::press(const std::string& key) {
         return Cmd::NewRoom;
     }
     const bool grid = page == Page::Save || page == Page::Load;
-    const int count = grid ? 9 : page == Page::Confirm ? 2 : int(entries().size());
+    const int count = grid                      ? 9
+                      : page == Page::Confirm   ? 2
+                      : page == Page::Autosaves ? int(autosaves.size())
+                                                : int(entries().size());
     if (key == "escape" || key == "rmb") {
         back();
+    } else if (count == 0) {
+        return Cmd::None;
     } else if (key == "enter" || key == "space") {
         return choose();
     } else if (key.size() == 1 && key[0] >= '1' && key[0] < '1' + count && page != Page::Confirm) {
@@ -192,10 +233,10 @@ void GameMenu::draw(Frame& frame, double aspect) const {
     }
     const double scale = hudScale(aspect, 1.), width = aspect / scale, height = 1. / scale;
     Paint p{frame};
-    const bool main = page == Page::Main, confirm = page == Page::Confirm;
+    const bool main = page == Page::Main, confirm = page == Page::Confirm, history = page == Page::Autosaves;
     const auto list = entries();
-    const double w = main ? 430 : confirm ? 572 : 890;
-    const double h = main ? 211 + list.size() * 63 : confirm ? 255 : 552;
+    const double w = main ? 430 : confirm ? 572 : history ? 710 : 890;
+    const double h = main ? 211 + list.size() * 63 : confirm ? 255 : history ? 208 + autosaves.size() * 76 : 552;
     const double x = main && atTitle ? width * .058 : (width - w) / 2;
     const double y = (height - h) / 2;
     auto region = [&](double a, double b, double dx, double dy, int i) {
@@ -232,14 +273,16 @@ void GameMenu::draw(Frame& frame, double aspect) const {
     }
     if (confirm) {
         const std::string number = std::to_string(target);
-        const std::string verb = pending == Cmd::Save    ? "Overwrite"
-                                 : pending == Cmd::Load  ? "Load"
-                                 : pending == Cmd::Title ? "Leave"
-                                                         : "Quit";
-        const auto question = pending == Cmd::Save    ? "Overwrite slot " + number + "?"
-                              : pending == Cmd::Load  ? "Load slot " + number + "?"
-                              : pending == Cmd::Title ? "Return to the title screen?"
-                                                      : "Quit Playroom?";
+        const std::string verb = pending == Cmd::Save          ? "Overwrite"
+                                 : pending == Cmd::Load        ? "Load"
+                                 : pending == Cmd::RestoreAuto ? "Restore"
+                                 : pending == Cmd::Title       ? "Leave"
+                                                               : "Quit";
+        const auto question = pending == Cmd::Save          ? "Overwrite slot " + number + "?"
+                              : pending == Cmd::Load        ? "Load slot " + number + "?"
+                              : pending == Cmd::RestoreAuto ? "Restore autosave for slot " + number + "?"
+                              : pending == Cmd::Title       ? "Return to the title screen?"
+                                                            : "Quit Playroom?";
         p.label(x + 29, y + 83, w - 58, 38, question, cream, true);
         p.label(x + 30, y + 127, w - 60, 23,
                 pending == Cmd::Save ? "The previous save in this slot will be replaced."
@@ -252,6 +295,30 @@ void GameMenu::draw(Frame& frame, double aspect) const {
             p.center(left, y + 186, button, 27, i ? verb : "Cancel", cursor == i ? deep : white);
             region(left, y + 174, button, 53, i);
         }
+        return;
+    }
+    if (history) {
+        p.label(x + 28, y + 66, w - 56, 51, "Autosaves", cream, true);
+        if (autosaves.empty()) {
+            p.label(x + 30, y + 139, w - 60, 28, "No autosaves yet.", mint);
+            return;
+        }
+        for (int i = 0; i < int(autosaves.size()); ++i) {
+            const auto& entry = autosaves[i];
+            const double top = y + 141 + i * 76;
+            const bool on = cursor == i;
+            p.box(x + 28, top, w - 56, 65, on ? gold : 0x214a47, 14);
+            p.center(x + 43, top + 20, 26, 24, std::to_string(i + 1), on ? spruce : mint);
+            p.label(x + 90, top + 17, 94, 30, "Slot " + std::to_string(entry.slot), on ? deep : cream, true);
+            p.label(x + 202, top + 19, w - 364, 26, entry.file.stamp, on ? deep : cream);
+            if (i == 0) {
+                p.label(x + w - 143, top + 20, 94, 24, "Latest", on ? spruce : mint, true, Align::Right);
+            }
+            region(x + 28, top, w - 56, 65, i);
+        }
+        p.label(x + 30, y + h - 47, w - 60, 22,
+                error.empty() ? "Choose a version to restore. Manual saves stay unchanged." : error,
+                error.empty() ? mint : gold);
         return;
     }
     p.label(x + 28, y + 66, w - 56, 51, page == Page::Save ? "Save layout" : "Load layout", cream, true);

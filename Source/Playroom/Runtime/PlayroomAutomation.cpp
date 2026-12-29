@@ -84,7 +84,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayroomExamplesTest, "Playroom.Railway.Exampl
 bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
 {
     for (const FString& Name : {FString(TEXT("StationLoop")), FString(TEXT("Highlands")),
-                                FString(TEXT("GrandTour")), FString(TEXT("GrandTourR40"))})
+                                FString(TEXT("GrandTour")), FString(TEXT("GrandTourR40")), FString(TEXT("CityExpress"))})
     {
         const FString File = FPaths::Combine(FPaths::ProjectDir(), TEXT("Examples"), Name + TEXT(".sav"));
         TArray<uint8> Buffer;
@@ -106,13 +106,14 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
         }
         // Older layouts migrate in memory. The R40 example should already be current.
         const auto Current = Session.save();
-        if (Name == TEXT("GrandTourR40"))
+        const bool bCity = Name == TEXT("CityExpress");
+        if (Name == TEXT("GrandTourR40") || bCity)
         {
             TestTrue(TEXT("New example needs no migration"), Current == Bytes);
         }
         TestTrue(TEXT("Preserve the complete layout of ") + Name,
                  Session.load(Current) && Session.save() == Current);
-        const bool Highlands = Name != TEXT("StationLoop");
+        const bool Highlands = Name != TEXT("StationLoop") && !bCity;
         int32 Tower = 0;
         TArray<int32> Running;
         for (const auto& [Id, Item] : Session.layout().objects)
@@ -126,7 +127,7 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
                 Tower = Id;
             }
         }
-        TestEqual(TEXT("Running engines in ") + Name, Running.Num(), Highlands ? 2 : 1);
+        TestEqual(TEXT("Running engines in ") + Name, Running.Num(), Highlands || bCity ? 2 : 1);
         if (Highlands)
         {
             int32 Connections = 0;
@@ -136,7 +137,7 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
             }
             TestEqual(TEXT("Every upper tower socket connected"), Connections, 4);
         }
-        bool Under = false, Across = false;
+        bool Under = false, Across = false, bPortal = false;
         for (int32 Step = 0; Step < 480; ++Step)
         {
             Session.tick(.25);
@@ -148,7 +149,14 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
                     AddError(TEXT("Unexpected stop in ") + Name);
                     return false;
                 }
-                if (const auto* Arch = Session.layout().get(Tower))
+                if (bCity)
+                {
+                    const auto& Rail = Session.layout().objects.at(Engine->at.id);
+                    bPortal |= Rail.key == "city" && Engine->at.path == 0;
+                    Under |= Rail.key == "grand.station" && Engine->at.path == 0;
+                    Across |= Rail.key == "grand.station" && Engine->at.path == 2;
+                }
+                else if (const auto* Arch = Session.layout().get(Tower))
                 {
                     const auto Local = Arch->pose.local(Session.network().sample(Engine->at).pos);
                     Under |= Engine->at.id != Tower && FMath::Abs(Local.z) < .001 &&
@@ -156,6 +164,10 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
                     Across |= Engine->at.id == Tower && Engine->at.path == 0;
                 }
             }
+        }
+        if (bCity)
+        {
+            TestTrue(TEXT("Trains used the city portal and both station levels"), bPortal && Under && Across);
         }
         if (Highlands)
         {

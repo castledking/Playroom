@@ -12,6 +12,9 @@ struct View {
 // Show the working face of each toy. The two hands of a switch or climb
 // share the same view, with the entrance closest to the player.
 View viewFor(const std::string& key) {
+    if (cityLandmark(key)) {
+        return {152, 17};
+    }
     if (key == "left" || key == "right") {
         return {180, 66};
     }
@@ -36,7 +39,7 @@ View viewFor(const std::string& key) {
     if (key == "strut" || key == "support" || tunnelHill(key) || key == "tv" || key == "futon" || key == "crate") {
         return {153, 24};
     }
-    if (key == "engine" || key == "car") {
+    if (key == "engine" || key == "car" || key == "express" || key == "coach") {
         return {-59, 19};
     }
     if (key == "bear") {
@@ -257,7 +260,7 @@ ItemIcon renderItemIcon(const std::string& key, const Shapes& shapes, int size) 
         append(shapes);
     }
 
-    const auto view = viewFor(railFamily(key));
+    const auto view = viewFor(railProfile(key));
     const Vec3 across = Vec3{0, -1, 0}.rotated(view.azimuth);
     const double c = std::cos(rad(view.elevation)), s = std::sin(rad(view.elevation));
     const Vec3 down = Vec3{s, 0, -c}.rotated(view.azimuth);

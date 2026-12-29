@@ -77,9 +77,13 @@ private:
     TUniquePtr<play::Sandbox> Session;
     play::Frame LastFrame;
     play::GameMenu Menu;
+    play::Autosave Recovery;
     std::vector<uint8_t> InitialLayout;
     std::vector<uint8_t> GrandTour;
+    std::vector<uint8_t> CityExpress;
     void RefreshSlots();
+    void CaptureAutosave();
+    bool RestoreLayout(UPlayroomSave* Save, int32 Slot);
     void ShowTitle();
     void ApplyMenu(play::MenuCommand Command);
     bool HasMenu() const { return Menu.open() || (Session && Session->menuOpen()); }

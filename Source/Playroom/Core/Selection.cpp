@@ -136,6 +136,7 @@ void Sandbox::toggleMark(Id id) {
     }
     if (const auto* item = state.get(selected); item && item->rail()) {
         lastTrack = selected;
+        buildPath = 0;
     }
 }
 
@@ -182,6 +183,7 @@ void Sandbox::selectLine(Id id) {
         mark(other);
     }
     selected = lastTrack = id;
+    buildPath = 0;
 }
 
 bool Sandbox::copySelection() {

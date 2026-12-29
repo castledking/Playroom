@@ -2,7 +2,7 @@
 
 This optional development tool runs the project's C++ sandbox in a small SDL window. It shares the room geometry, placement, collision checks, input commands, rail network, simulation, HUD and layout codec with the Unreal module. It has its own OpenGL renderer and file adapter. A passing run leaves Unreal Build Tool, Enhanced Input bindings, Unreal materials and the SaveGame wrapper to verify separately.
 
-Windows and macOS [desktop previews](../../Packaging/README.md#github-actions) bundle Grand Tour. Their save folders are `%APPDATA%\Playroom\PlayroomPreview` and `~/Library/Application Support/Playroom/PlayroomPreview` respectively. Use **Esc** for the pause menu. To exercise the title screen, bundled tour, fonts, layout round trip and locomotive motion without a graphics context, run the installed executable with `--verify`.
+Windows and macOS [desktop previews](../../Packaging/README.md#github-actions) bundle Grand Tour and City Express. Their save folders are `%APPDATA%\Playroom\PlayroomPreview` and `~/Library/Application Support/Playroom/PlayroomPreview` respectively. Use **Esc** for the pause menu. To exercise the title screen, bundled layouts, fonts, layout round trip and locomotive motion without a graphics context, run the installed executable with `--verify`.
 
 ## Local Linux build
 
@@ -16,6 +16,8 @@ build/Tools/Playtest/playtest
 ```
 
 Press H for controls, F11 for fullscreen and F10 to quit. F5 saves and F9 loads the selected slot under `Saved/Playtest` relative to the working directory. These files are separate from Unreal saves.
+
+Choose **Autosaves** from the title or pause menu to recover one of the three newest versions across all slots. They live in the profile's `Autosaves` subfolder. The `--verify` check exercises rotation and restoration in a temporary profile. Scripted walkthroughs skip automatic writes.
 
 ## Reproducing a session
 

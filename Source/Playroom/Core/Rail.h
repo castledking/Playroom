@@ -15,6 +15,15 @@ inline constexpr double railWidth = 8., railRise = 12., railGauge = 4.8, railTop
 inline constexpr double railHeadWidth = .65, railHeadHeight = railTop - bedTop;
 std::string legacyKey(const std::string& key);
 std::string railFamily(const std::string& key);
+// Gray moulds use standard ports and routes, with their own catalogue and save keys.
+std::string railProfile(const std::string& key);
+inline constexpr double cityCrossingX = halfRun;
+inline bool cityLandmark(const std::string& key) {
+    return key == "city" || key == "grand.station";
+}
+inline bool grayTrack(const std::string& key) {
+    return key == "city" || (key.starts_with("gray.") && railProfile(key) != key);
+}
 inline constexpr double trainClearance = 10.75;              // vehicle headroom in the room and beneath bridges
 inline constexpr double columnOffset = railWidth / 2 + 3.45; // clear the lower track's guardrails
 inline constexpr double towerHeight = railRise + 40.4;
@@ -25,7 +34,9 @@ inline bool tunnelHill(const std::string& key) {
     return key == "hill.straight" || key == "hill.curve" || key == "legacy.hill.curve";
 }
 inline bool selectablePaths(const std::string& key) {
-    return key == "tower" || key == "crossing" || key == "crossing.compact" || tunnelHill(key);
+    const auto profile = railProfile(key);
+    return key == "tower" || profile == "crossing" || profile == "crossing.compact" || tunnelHill(key) ||
+           cityLandmark(key);
 }
 inline bool isSuspension(const std::string& key) {
     return key == "bridge.red" || key == "bridge.blue";
@@ -38,7 +49,8 @@ inline std::array<double, 2> bridgeBearings(const std::string& key, double lengt
     return {inset, length - inset};
 }
 inline bool hasRaisedVariant(const std::string& key) {
-    return key == "half" || key == "short" || key == "long" || key == "curve" || key == "legacy.curve";
+    const auto profile = railProfile(key);
+    return profile == "half" || profile == "short" || profile == "long" || profile == "curve";
 }
 inline bool isIncline(const std::string& key) {
     return key == "incline" || key == "incline.left" || key == "incline.right" || key == "incline.mountain" ||
@@ -46,7 +58,7 @@ inline bool isIncline(const std::string& key) {
 }
 
 inline bool canFlipTrack(const std::string& key) {
-    return key == "curve" || key == "legacy.curve" || (isIncline(key) && railFamily(key) != "incline.mountain");
+    return railProfile(key) == "curve" || (isIncline(key) && railFamily(key) != "incline.mountain");
 }
 
 // Ports are at track bed height, facing out of the piece. Ramps ease to a

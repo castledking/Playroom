@@ -74,6 +74,7 @@ void UPlayroomScene::LightRoom(const play::Room& Room)
     }
     TrackFinish = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Playroom/M_Track.M_Track"));
     LampFinish = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Playroom/M_Lamp.M_Lamp"));
+    LampGlass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Playroom/M_JadeGlass.M_JadeGlass"));
     Light(Position(Room.mainLight()), {1, .83f, .65f}, 3200, 830, true);
     Light(Position(Room.wingLight()), {1, .83f, .65f}, 1650, 535, true);
     Light(Position(Room.windowLight()), {.84f, .92f, 1}, 570, 600, false);
@@ -172,6 +173,7 @@ void UPlayroomScene::Present(const play::Frame& Frame)
                 Fixture->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 Fixture->SetCanEverAffectNavigation(false);
                 Fixture->SetMaterial(0, LampFinish);
+                Fixture->SetMaterial(1, LampGlass ? LampGlass.Get() : LampFinish.Get());
                 BuildJadeLamp(*Fixture);
                 Fixture->RegisterComponent();
                 DeskLamps.Add(Fixture);
