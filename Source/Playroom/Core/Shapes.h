@@ -13,7 +13,7 @@ struct Shape {
     bool traceOnly = false; // surfaces with analytical movement and clearance tests
     bool roadbed = false;   // reserve headroom for a passing train
     bool shelf = false;     // usable horizontal surface of a built-in ledge
-    bool trackProxy = false; // replaced by the swept surface in Unreal
+    bool trackProxy = false; // collision geometry replaced by the swept surface for rendering
     bool lampProxy = false; // simpler shade and base for placement and the SDL client
 };
 using Shapes = std::vector<Shape>;
@@ -39,7 +39,7 @@ struct RoomOptions {
 struct Room : RoomOptions {
     double depth = 724, width = 840, height = 260;
     static constexpr double ledgeDepth = 32;
-    double ledgeHeight() const { return height / 2; }
+    double ledgeHeight() const;
     Vec3 phoneSpot() const { return {(depth + recessDepth) / 2, width - ledgeDepth / 2, ledgeHeight()}; }
     double futonY() const { return .38 * width; }
     Vec3 windowLight() const { return {depth - 84, futonY(), 165}; }

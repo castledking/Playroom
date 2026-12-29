@@ -378,8 +378,12 @@ void live(Session& session, Renderer& renderer, SDL_Window* window) {
     syncCapture();
     while (!session.quit) {
         SDL_Event event;
+        // A shortcut and the subsequent Ctrl release can arrive in the same poll.
+        Uint16 eventMods = SDL_GetModState();
         while (SDL_PollEvent(&event)) {
-            const Uint16 mods = SDL_GetModState();
+            if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
+                eventMods = event.key.keysym.mod;
+            }
             switch (event.type) {
             case SDL_QUIT:
                 return;
@@ -402,7 +406,7 @@ void live(Session& session, Renderer& renderer, SDL_Window* window) {
                     const bool fullscreen = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
                     SDL_SetWindowFullscreen(window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
                 } else {
-                    session.press(keyName(event.key.keysym.sym), mods & KMOD_CTRL, mods & KMOD_SHIFT);
+                    session.press(keyName(event.key.keysym.sym), eventMods & KMOD_CTRL, eventMods & KMOD_SHIFT);
                 }
                 break;
             case SDL_MOUSEMOTION:
@@ -410,7 +414,7 @@ void live(Session& session, Renderer& renderer, SDL_Window* window) {
                     if (session.menuOpen()) {
                         pointer(event.motion.x, event.motion.y, false);
                     } else {
-                        const double sensitivity = mods & KMOD_SHIFT ? .045 : .115;
+                        const double sensitivity = eventMods & KMOD_SHIFT ? .045 : .115;
                         session.sandbox.look(event.motion.xrel * sensitivity, -event.motion.yrel * sensitivity);
                     }
                 }
@@ -422,14 +426,14 @@ void live(Session& session, Renderer& renderer, SDL_Window* window) {
                 if (session.menuOpen() && event.button.button == SDL_BUTTON_LEFT) {
                     pointer(event.button.x, event.button.y, true);
                 } else if (event.button.button == SDL_BUTTON_LEFT || event.button.button == SDL_BUTTON_RIGHT) {
-                    session.press(event.button.button == SDL_BUTTON_LEFT ? "lmb" : "rmb", mods & KMOD_CTRL,
-                                  mods & KMOD_SHIFT);
+                    session.press(event.button.button == SDL_BUTTON_LEFT ? "lmb" : "rmb", eventMods & KMOD_CTRL,
+                                  eventMods & KMOD_SHIFT);
                 }
                 break;
             case SDL_MOUSEWHEEL: {
                 int dy = event.wheel.y * (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1 : 1);
                 for (int n = 0; n < std::abs(dy); ++n) {
-                    session.press(dy > 0 ? "wheelup" : "wheeldown", mods & KMOD_CTRL, mods & KMOD_SHIFT);
+                    session.press(dy > 0 ? "wheelup" : "wheeldown", eventMods & KMOD_CTRL, eventMods & KMOD_SHIFT);
                 }
                 break;
             }
@@ -445,10 +449,11 @@ void live(Session& session, Renderer& renderer, SDL_Window* window) {
         }
         const auto* keys = SDL_GetKeyboardState(nullptr);
         const auto mods = SDL_GetModState();
+        const bool ctrl = mods & KMOD_CTRL;
         play::Motion m;
         m.forward = keys[SDL_SCANCODE_W] - keys[SDL_SCANCODE_S];
-        m.right = keys[SDL_SCANCODE_D] - keys[SDL_SCANCODE_A];
-        m.up = keys[SDL_SCANCODE_SPACE] - bool(mods & KMOD_CTRL);
+        m.right = (!ctrl && keys[SDL_SCANCODE_D]) - keys[SDL_SCANCODE_A];
+        m.up = keys[SDL_SCANCODE_SPACE] - (!ctrl && keys[SDL_SCANCODE_C]);
         m.fast = mods & KMOD_ALT;
         m.precise = mods & KMOD_SHIFT;
         session.tick(std::min(dt, .1), m);

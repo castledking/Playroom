@@ -3,6 +3,7 @@
 #include "Frame.h"
 #include "Rail.h"
 #include <deque>
+#include <set>
 
 namespace play {
 
@@ -38,7 +39,7 @@ struct Layout {
         const auto it = objects.find(id);
         return it == objects.end() || it->second.stored ? nullptr : &it->second;
     }
-    Graph network() const;
+    Graph network(const std::set<Id>& exclude = {}) const;
     std::vector<Id> adaptToRoom(const Room& room);
 };
 
@@ -61,6 +62,7 @@ struct Proposal {
     double pitch = 0;
     bool alignedToTrack = false;
     bool seated = false;
+    std::optional<Pose> joint;
 };
 
 // All edits go through this session, shared by the UE pawn, HUD and automation.
@@ -79,7 +81,8 @@ class Sandbox {
     bool typing() const { return panel == Panel::Catalogue; }
     int slot() const { return saveSlot; }
     void setSlot(int number) { saveSlot = std::clamp(number, 1, 9); }
-    bool canPause() const { return !menuOpen() && !holding() && !watch; }
+    bool canPause() const { return !menuOpen() && !holding() && !watch && marked.empty(); }
+    const std::set<Id>& selection() const { return marked; }
     std::vector<uint8_t> save() const { return encodeLayout(state, graph); }
     bool load(const std::vector<uint8_t>& bytes);
     const Layout& layout() const { return state; }
@@ -126,9 +129,34 @@ class Sandbox {
     int buildPath = 0; // build selection only, independent of switch and train state
     int watch = 0, saveSlot = 1;
     Proposal ghost;
+    std::set<Id> marked;
+    Id pivot = 0; // Last plain click or first object in a multi-selection.
+    std::map<std::string, Shapes> outlines;
+    std::vector<Proposal> clipboard, moveSource, paste;
+    // The live layout remains available to save/cancel while previewing a move.
+    Graph remaining;
+    bool lifted(Id id) const { return !moveSource.empty() && marked.contains(id); }
+    const Graph& placementGraph() const { return moveSource.empty() ? graph : remaining; }
+    void selectLine(Id id);
+    void beginMove();
+    std::vector<Proposal> snapshot(const std::set<Id>& ids, Id first, bool move) const;
+    std::vector<Port> anchorPorts;
+    double groupBase = 0;
+    void beginGroup();
+    double shelfBelow(Vec3 point) const;
+    bool raiseLedgeItems(Layout& layout) const;
+    void toggleMark(Id id);
+    void clearMarks();
+    void mark(Id id);
+    void drawGuides(Frame& out) const;
+    bool copySelection();
+    void beginPaste();
+    void projectPaste(Vec3 target, std::optional<Pose> aligned);
+    bool commitPaste();
+    bool storeMany(const std::set<Id>& ids);
     double spin = 0, raise = 0, reach = 0;
     Vec3 nudge;
-    bool magnet = true;
+    bool magnet = true, flipped = false;
     Panel panel = Panel::None;
     std::string filter, group, toast;
     double toastTime = 0;
@@ -147,6 +175,7 @@ class Sandbox {
     Part part(const Object& object) const;
     void checkpoint();
     void rebuild(Id newTrack = 0);
+    void refreshStruts(Id newTrack = 0);
     void faceUnderpass(Pose& pose, Id newTrack = 0) const;
     void clearHand();
     void movePlayer(double seconds, Motion motion);
@@ -154,9 +183,9 @@ class Sandbox {
     void animate(double seconds);
     bool fitsRoom(const Object& candidate) const;
     bool intersects(const Object& candidate) const;
-    std::optional<Pose> strutTarget(Id skip) const;
+    std::optional<Pose> strutTarget(Id skip, std::optional<Pose>& joint) const;
     std::optional<Pose> strutTop(double range) const;
-    void settleAbove(const Object& support);
+    void settleAbove(const Object& support, const std::set<Id>& exclude = {});
     Hit trace(Vec3 start, Vec3 direction, Id skip = 0, bool surface = false, bool ignoreStruts = false) const;
     void project();
     Proposal propose(Object candidate, bool exact) const;

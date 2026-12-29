@@ -421,6 +421,48 @@ void testHillAndTurnoutPieces() {
     REQUIRE(fresh.preview().object.key == "tower");
 }
 
+void testStrutJointPreview() {
+    Sandbox build;
+    walk(build, 1.2);
+    lookAt(build, {218, 243, 0});
+    REQUIRE(build.retrieve("incline"));
+    build.press("r");
+    REQUIRE(build.place());
+    build.press("1");
+    build.press("f");
+    const Pose crest = build.layout().objects.rbegin()->second.pose;
+    build.press("f");
+    const Pose bend = build.layout().objects.rbegin()->second.pose;
+    REQUIRE(build.network().links().size() == 2);
+
+    // Even after a restart, a joined end is a strut target. The highlight
+    // belongs on the deck and the feet below it, independent of the grid.
+    Sandbox s;
+    REQUIRE(s.load(build.save()));
+    walk(s, 1.2);
+    s.press("g");
+    lookAt(s, bend.world({1, -railWidth / 2 - 1, 3}));
+    s.press("8");
+    const auto& p = s.preview();
+    REQUIRE(p.valid && p.seated && p.joint && (p.joint->pos - bend.pos).length() < .001);
+    REQUIRE(std::abs(std::remainder(p.joint->yaw - bend.yaw, 180.)) < .001);
+    REQUIRE((p.object.pose.world({0, 0, railRise}) - bend.pos).length() < .001);
+    s.press("m");
+    REQUIRE(!p.seated && !p.joint);
+    s.press("m");
+    REQUIRE(p.joint && s.place());
+    REQUIRE(!p.joint);
+    const auto placed = s.save();
+    REQUIRE(s.retrieve("strut", find(s, "strut")));
+    lookAt(s, {180, 320, 0});
+    REQUIRE(!p.joint);
+    lookAt(s, crest.world({0, 0, bedTop}));
+    REQUIRE(p.joint && (p.joint->pos - crest.pos).length() < .001);
+    REQUIRE(s.place() && s.network().links().size() == 2);
+    s.undo();
+    REQUIRE(s.save() == placed);
+}
+
 void testStrutsAndBridges() {
     Sandbox s;
     walk(s, 1.2);
@@ -698,6 +740,7 @@ int main() {
     testTowerPlacement();
     testAimAtRaisedTrack();
     testHillAndTurnoutPieces();
+    testStrutJointPreview();
     testStrutsAndBridges();
     testBridgeOnTrestles();
     testOpenStrutPassage();

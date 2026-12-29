@@ -81,16 +81,18 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
                   : group == "room"       ? "Room & toys"
                                           : "Toy catalogue";
     } else if (!help) {
-        if (picked) {
+        if (!marked.empty()) {
+            heading = std::to_string(marked.size()) + " selected";
+        } else if (picked) {
             heading = describe(catalogue.at(picked->key)).name;
         } else if (selected == -1) {
             heading = "Cupboard";
         }
     }
     const auto tote = catalogue.find("bin." + group);
-    const Item* badge = list && tote != catalogue.end() ? &tote->second
-                        : !list && !help && picked      ? &catalogue.at(picked->key)
-                                                        : nullptr;
+    const Item* badge = list && tote != catalogue.end()              ? &tote->second
+                        : !list && !help && marked.empty() && picked ? &catalogue.at(picked->key)
+                                                                     : nullptr;
     if (badge) {
         p.box(x + 21, y + 15, 57, 57, cream, 14);
         p.icon(x + 25, y + 19, 49, *badge);
@@ -119,23 +121,23 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
                 {{"WASD", "Move · Alt to run"},
                  {"C", "Crouch or stand"},
                  {"B", "Toggle build camera"},
-                 {"Space / Ctrl", "Fly up or down"},
+                 {"Space / C", "Fly up or down"},
                  {"E", "Use or pick up"},
                  {"Right click", "Object actions"}});
         section(x + 440, y + 111, "Build",
                 {{"Click", "Place · Shift to repeat"},
-                 {"Q / R", "Turn left or right"},
+                 {"Q / R", "Rotate · X flips ramps"},
                  {"Wheel", "Adjust reach"},
                  {"Arrows", "Nudge · Shift for precision"},
                  {"PgUp / PgDn", "Raise or lower"},
                  {"G / M", "Grid or magnet"}});
         section(x + 32, y + 376, "Toys & layouts",
                 {{"Tab / L", "Catalogue or storage"},
-                 {"Ctrl + D", "Duplicate"},
-                 {"Del", "Return to storage"},
+                 {"Ctrl + click", "Select items · E to move"},
+                 {"Ctrl + C / V", "Copy or paste"},
+                 {"Ctrl + D / Del", "Duplicate or store"},
                  {"Ctrl + Z / Y", "Undo or redo"},
-                 {"[   ]", "Choose layout"},
-                 {"F5 / F9", "Save or load"}});
+                 {"F5 / F9", "Save or load  ·  [ ] slot"}});
         section(x + 440, y + 376, "Railway",
                 {{"F / Shift + F", "Extend from either end"},
                  {"1–5", "Curve, rails, engine, car"},
@@ -308,32 +310,47 @@ void Sandbox::hud(Frame& out, double width, double height) const {
         if (railFamily(item->key) != item->key) {
             title += " · R38";
         }
-        status = ghost.valid ? (ghost.alignedToTrack                ? "Over track"
+        if (!paste.empty()) {
+            title = std::string(moveSource.empty() ? "Paste " : "Move ") + std::to_string(paste.size()) + (paste.size() == 1 ? " item" : " items");
+        }
+        status = ghost.valid ? (ghost.joint                         ? "Snapped · Joint"
+                                : ghost.alignedToTrack              ? "Over track"
                                 : ghost.connections || ghost.seated ? "Snapped"
                                                                     : "Ready")
                              : ghost.reason;
+        if (ghost.valid && paste.empty() && canFlipTrack(ghost.object.key) && ghost.connections) {
+            status += isIncline(ghost.object.key) ? (flipped ? " · Down" : " · Up") : (flipped ? " · Left" : " · Right");
+        }
         if (grid) {
             status += "  ·  Grid";
         }
-        if (!magnet && ghost.object.rail()) {
+        if (!magnet && (ghost.object.rail() || ghost.object.strut())) {
             status += "  ·  Free";
         }
         accent = ghost.valid ? mint : 0xffa688;
         hints = {{"LMB", "Place"}, {"Q R", ghost.object.vehicle() ? "Flip" : "Rotate"}, {"Wheel", "Reach"}};
+        if (paste.empty() && canFlipTrack(ghost.object.key)) {
+            hints.push_back({"X", isIncline(ghost.object.key) ? (flipped ? "Climb" : "Descend") : "Flip"});
+        }
         if (ghost.object.rail() || ghost.object.strut()) {
             hints.push_back({"PgUp/Dn", "Height"});
         }
-        if (!ghost.object.id && !item->onePerLayout) {
+        if (paste.empty() && !ghost.object.id && !item->onePerLayout) {
             hints.push_back({"Shift + LMB", "Repeat"});
         }
         hints.push_back({"RMB", "Cancel"});
+    } else if (!marked.empty()) {
+        title = std::to_string(marked.size()) + " selected";
+        status = "Ctrl + click to toggle";
+        hints = {{"E", "Move"}, {"Ctrl C", "Copy"}, {"Ctrl V", "Paste"}, {"Ctrl D", "Duplicate"},
+                 {"Del", "Store"},   {"RMB", "Actions"},  {"Esc", "Clear"}};
     } else if (hit.id == -1) {
         title = "Cupboard";
         status = state.open ? "Open" : "Closed";
         hints = {{"E", state.open ? "Close door" : "Open door"},
-                 {fly ? "Space / Ctrl" : "C", fly        ? "Up / down"
-                                              : crouched ? "Stand"
-                                                         : "Crouch"},
+                 {fly ? "Space / C" : "C", fly        ? "Up / down"
+                                           : crouched ? "Stand"
+                                                      : "Crouch"},
                  {"B", fly ? "Walk" : "Build camera"}};
     } else if (o) {
         item = &catalogue.at(o->key);
@@ -365,7 +382,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
                 hints = {{"K", "Couple"}, {"RMB", "Options"}, {"Del", "Store"}};
             }
         } else {
-            status = hit.id ? "" : "Selected";
+            status = hit.id ? (o->rail() ? "Ctrl + Shift + click · Line" : "Ctrl + click to select") : "Selected";
             if (hit.id) {
                 hints.push_back({"E", o->bin()                                          ? "Open tote"
                                       : o->rail() && rails().at(o->key).switchPort >= 0 ? "Switch route"
@@ -386,9 +403,9 @@ void Sandbox::hud(Frame& out, double width, double height) const {
         }
     } else {
         hints = {{"E", "Interact"},
-                 {fly ? "Space / Ctrl" : "C", fly        ? "Up / down"
-                                              : crouched ? "Stand"
-                                                         : "Crouch"},
+                 {fly ? "Space / C" : "C", fly        ? "Up / down"
+                                           : crouched ? "Stand"
+                                                      : "Crouch"},
                  {"B", fly ? "Walk" : "Build"},
                  {"Tab", "Catalogue"},
                  {"H", "Controls"}};

@@ -1,6 +1,12 @@
 # Playroom roadmap
 
-## Since 0.1.0
+## Version 0.2.0 and Desktop Preview 2
+
+- Ctrl+click selects individual pieces. Ctrl+Shift+click selects a connected railway with its supports and trains. Press **E** to move the selection as a unit, or copy, paste, duplicate and store it. One undo reverses a group edit.
+- Rectangular puzzle seams and a joint indicator make it easier to line up struts. The phone ledge sits at the eleventh railway level, 132 cm above the floor in the default room. Older layouts adjust when loaded.
+- Press **X** to reverse the placement end of a curve or incline. **F** continues a turn or descent. The building camera now uses **C** to descend, leaving Ctrl available for shortcuts.
+
+## Earlier renderer and platform checks
 
 - Moving trains now supply per-instance motion to Unreal's temporal renderer. The world automation test checks that moving parts retain their last poses and that a repeated frame has zero velocity. Two fixed-camera captures in the Linux game confirmed the repeated outlines on the blue carriage, windows and wheels cleared up with TSR still enabled.
 - To repeat the comparison, copy `Examples/GrandTourR40.sav` into a temporary profile as `Saved/SaveGames/Playroom_3.sav`. Run the development game with `-UserDir=<absolute-profile-path> -PlayroomRailSurvey=3 -PlayroomMotionSurvey -UseFixedTimeStep -fps=60`. The survey writes `RailFitMoving.png` and `RailFitPassing.png` under that profile's `Saved/Screenshots` and exits.

@@ -22,6 +22,7 @@ constexpr uint32 InvalidBit = 1u << 26;
 constexpr uint32 MovingBit = 1u << 27;
 constexpr uint32 PreviewBit = 1u << 28;
 constexpr uint32 AuthoredBit = 1u << 29;
+constexpr uint32 MarkerBit = 1u << 30;
 } // namespace
 
 UPlayroomScene::UPlayroomScene()
@@ -189,7 +190,8 @@ void UPlayroomScene::Present(const play::Frame& Frame)
                 continue;
             }
             const uint32 Tint = bPreview ? (Part.valid ? 0x49edb0u : 0xff4a38u) : Block.color;
-            const uint32 Key = Tint | (Form << 24) | (Part.moving ? MovingBit : 0u) | (bPreview ? PreviewBit : 0u);
+            const uint32 Key = Tint | (Form << 24) | (Part.moving ? MovingBit : 0u) |
+                               (bPreview ? PreviewBit : 0u) | (Part.id == -3 ? MarkerBit : 0u);
             const FVector Size = Primitives[Form]->GetBounds().BoxExtent * 2.;
             const FTransform Local(FRotator(Block.pitch, Block.yaw, Block.roll), Position(Block.center),
                                    Position(Block.size) / Size);
@@ -233,7 +235,7 @@ void UPlayroomScene::Present(const play::Frame& Frame)
             Group->SetStaticMesh(Primitives[(Key & AuthoredBit) ? (Key & 0xffffffu) : ((Key >> 24) & 3)]);
             Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Group->SetCanEverAffectNavigation(false);
-            Group->SetCastShadow(!(Key & PreviewBit));
+            Group->SetCastShadow(!(Key & (PreviewBit | MarkerBit)));
             UMaterialInterface* Base = (Key & PreviewBit) && Ghost ? Ghost.Get() : Surface.Get();
             if (Base && (!(Key & AuthoredBit) || (Key & PreviewBit)))
             {

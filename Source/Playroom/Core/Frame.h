@@ -3,7 +3,7 @@
 
 namespace play {
 struct Part {
-    Id id = 0; // 0=shell, -1=door, -2=preview
+    Id id = 0; // 0=shell, -1=door, -2=preview, -3=selection or snap guide
     Pose pose;
     const Shapes* shapes = nullptr;
     double pitch = 0;

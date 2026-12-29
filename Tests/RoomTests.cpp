@@ -121,7 +121,7 @@ void testFurniture(const Room& room) {
 }
 
 void testLedge(Room room) {
-    const Vec3 middle{(room.depth + room.recessDepth) / 2, room.width - room.ledgeDepth / 2, room.height / 2};
+    const Vec3 middle{(room.depth + room.recessDepth) / 2, room.width - room.ledgeDepth / 2, room.ledgeHeight()};
     room.spawn = {middle.x, middle.y - 125, 0};
     room.spawnYaw = 90;
     Sandbox s(room);
@@ -352,6 +352,7 @@ void testWing(Room room) {
 int main() {
     const Room room = makeRoom();
     REQUIRE(std::abs(room.slopeDegrees - 45) < .01);
+    REQUIRE(std::abs(room.ledgeHeight() - 11 * railRise) < .001);
     testDoorAndTote(room);
     testDoorWhileFlying(room);
     testFurniture(room);

@@ -49,7 +49,9 @@ The Unreal pawn reads the following settings from [DefaultGame.ini](../Config/De
 
 The six corners in floor order are (0, 0), (724, 0), (724, 840), (224, 840), (224, 530) and (0, 530). Two coplanar slabs carry the maple boards. The entrance is on X = 0 from Y = 10 to 108. Descending the lower staircase faces the player along −Y, with the playroom to the right. The bottom hall is accessible. The stairs, front landing and entrance door beyond it provide architectural context. Stair climbing and the rest of the house are outside the playable area.
 
-The [wall with the phone ledge](Screenshots/SplitEntryLedge.png) is 500 cm long by default. Adjust `RoomSize.X` to move the back wall while leaving the entrance and landing in place. The lower half projects 29 cm into the room. A 32 cm wooden cap has its top at half the ceiling height (130 cm by default). Only a hit on the top surface counts as a shelf. Props can land there, including when their support is removed. The [rotary phone](Screenshots/SplitEntryPhone.png) starts in the middle. The TV and crate face into the room from the corner beside the return. Warm white plaster runs down to 11.5 cm walnut skirting in the playroom. The utility room walls meet the floor without skirting.
+The [wall with the phone ledge](Screenshots/SplitEntryLedge.png) is 500 cm long by default. Adjust `RoomSize.X` to move the back wall while leaving the entrance and landing in place. The lower half projects 29 cm into the room. The 32 cm wooden cap sits at the first whole railway level at or above half the ceiling height. In the default room, level 11 is 132 cm above the floor. One strut standing on the cap reaches 144 cm and two reach 156 cm. The top face supports props, including when a player removes their support.
+
+The [rotary phone](Screenshots/SplitEntryPhone.png) starts in the middle. The TV and crate face into the room from the corner beside the return. Warm white plaster runs down to 11.5 cm walnut skirting in the playroom. The utility room walls meet the floor without skirting.
 
 The window and daylight share the futon's original centreline. The [jade desk lamp](Screenshots/SplitEntryLamp.png) moves with the writing desk. [JadeLamp.cpp](../Source/Playroom/Runtime/JadeLamp.cpp) builds a single mesh section per desk using Unreal's bundled Procedural Mesh Component plugin. The material reads the glass and bronze tints from vertex colours and the glow and metallic weights from UV0. A simpler shape model handles hit testing, placement previews and the optional SDL client.
 
@@ -122,6 +124,8 @@ The Unreal host stores nine `UPlayroomSave` slots named `Playroom_1` through `Pl
 ## Save format 3
 
 Existing files have no room identifier. The loader recognises the original eleven item keys plus a matching tote pose or CRT and crate pair. It moves unchanged default furnishings to the new positions and returns the original chair and tall lamp to storage. Both remain in the furniture catalogue. Custom placements and stored items retain their state. A settled TV or tote stays on the floor. The phone takes the next available ID and starts in storage if its spot is occupied. A phone anywhere in the save, including storage, prevents repeat migration.
+
+The loader separately checks the previous ledge height. It lifts props and strut stacks based on that surface and moves any railway built directly on it as a connected unit. Tracks already aligned with the new ledge keep their original coordinates. This adjustment happens in memory when the layout opens.
 
 The loader checks the candidate against the revised shell, slope and headroom before replacing the live layout. It also checks for collisions with relocated furniture and the relocated door during migration. A conflict leaves the session, pending edit, undo history and file intact. The message identifies the problem. Choose an empty slot to keep the original file when saving a migrated layout.
 

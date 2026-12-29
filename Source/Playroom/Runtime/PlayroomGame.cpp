@@ -52,6 +52,11 @@ APlayroomPawn::APlayroomPawn()
 
 namespace
 {
+bool ControlHeld(const APlayerController* PC)
+{
+    return PC && (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl));
+}
+
 // Fresh and migrated profiles could sit on the lowest scalability resolution
 // tier in a 1440x810 window, so the room rendered far below the display's
 // native resolution and upscaled (visibly pixelated on 1440p/4K screens).
@@ -183,7 +188,7 @@ void APlayroomPawn::SetupPlayerInputComponent(UInputComponent* Component)
         Enhanced->BindAction(Action, bAxis ? ETriggerEvent::Triggered : ETriggerEvent::Started, this,
                              &APlayroomPawn::Input, Code);
         if (Code == TEXT("w") || Code == TEXT("a") || Code == TEXT("s") || Code == TEXT("d") ||
-            Code == TEXT("space") || Code == TEXT("ctrl") || Code == TEXT("shift") || Code == TEXT("alt"))
+            Code == TEXT("space") || Code == TEXT("c") || Code == TEXT("shift") || Code == TEXT("alt"))
         {
             Enhanced->BindAction(Action, ETriggerEvent::Triggered, this, &APlayroomPawn::Held, Code);
         }
@@ -214,7 +219,6 @@ void APlayroomPawn::SetupPlayerInputComponent(UInputComponent* Component)
     Bind(EKeys::F5, TEXT("f5"));
     Bind(EKeys::F9, TEXT("f9"));
     Bind(EKeys::SpaceBar, TEXT("space"));
-    Bind(EKeys::LeftControl, TEXT("ctrl"));
     Bind(EKeys::LeftShift, TEXT("shift"));
     Bind(EKeys::LeftAlt, TEXT("alt"));
     const FKey Digits[] = {EKeys::Zero, EKeys::One, EKeys::Two,   EKeys::Three, EKeys::Four,
@@ -245,7 +249,7 @@ void APlayroomPawn::Input(const FInputActionValue& Value, FString Code)
         return;
     }
     const bool bShift = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
-    const bool bCtrl = PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::RightControl);
+    const bool bCtrl = ControlHeld(PC);
     const double Sensitivity = bShift ? .045 : .115;
     if (Code == TEXT("lmb") && HasMenu())
     {
@@ -293,6 +297,11 @@ void APlayroomPawn::Held(const FInputActionValue& Value, FString Code)
     {
         return;
     }
+    // Copy and duplicate still reach Input, but must not move the camera.
+    if ((Code == TEXT("c") || Code == TEXT("d")) && ControlHeld(Cast<APlayerController>(GetController())))
+    {
+        return;
+    }
     if (Code == TEXT("w"))
     {
         Move.forward += 1;
@@ -313,7 +322,7 @@ void APlayroomPawn::Held(const FInputActionValue& Value, FString Code)
     {
         Move.up += 1;
     }
-    if (Code == TEXT("ctrl"))
+    if (Code == TEXT("c"))
     {
         Move.up -= 1;
     }

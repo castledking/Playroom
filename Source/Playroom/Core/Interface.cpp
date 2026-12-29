@@ -92,7 +92,13 @@ void Sandbox::refreshOptions() {
                                   [&](const Option& item) { return lower(item.label).starts_with(filter); });
         }
     } else if (panel == Panel::Context) {
-        if (selected == -1) {
+        if (!marked.empty()) {
+            options.push_back({"Copy selection", "copy"});
+            options.push_back({"Duplicate selection", "duplicateGroup"});
+            options.push_back({"Return selection to storage", "delete"});
+            options.push_back({"Move selection", "e"});
+            options.push_back({"Clear selection", "escape"});
+        } else if (selected == -1) {
             options.push_back({state.open ? "Close the door" : "Open the door", "use"});
         } else if (const auto* o = state.get(selected)) {
             const std::string primary = actionName(*o);
@@ -123,6 +129,9 @@ void Sandbox::refreshOptions() {
             }
             options.push_back({"Return to storage", "store"});
         } else {
+            if (!clipboard.empty()) {
+                options.push_back({"Paste", "paste"});
+            }
             options.push_back({"Object catalogue", "browse"});
             options.push_back({"Removed objects", "library"});
             options.push_back({fly ? "Return to player" : "Building camera", "b"});
@@ -145,7 +154,13 @@ void Sandbox::choose(int index) {
     }
     panel = Panel::None;
     const auto* o = state.get(selected);
-    if (choice.action == "use") {
+    if (choice.action == "copy" || choice.action == "duplicateGroup") {
+        if (copySelection() && choice.action == "duplicateGroup") {
+            beginPaste();
+        }
+    } else if (choice.action == "paste") {
+        beginPaste();
+    } else if (choice.action == "use") {
         if (o && o->carriage()) {
             couple(selected);
         } else {
@@ -283,12 +298,25 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
         } else if (watch) {
             watch = 0;
         } else {
+            clearMarks();
             selected = 0;
+            toastTime = 0;
         }
         return;
     }
     if (ctrl && (key == "z" || key == "y")) {
         undo(key == "y" || shift);
+        return;
+    }
+    if (ctrl && (key == "c" || key == "v" || (key == "d" && !marked.empty()))) {
+        if (holding()) {
+            return;
+        }
+        if (key == "v") {
+            beginPaste();
+        } else if (copySelection() && key == "d") {
+            beginPaste();
+        }
         return;
     }
     if (key == "tab" || key == "l") {
@@ -305,7 +333,7 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
         if (!fly) {
             view.pos = feet + Vec3{0, 0, crouched ? 94. : 159.};
         }
-        notice(fly ? "Building camera     /     Space  rise     Ctrl  descend" : "Back on foot");
+        notice(fly ? "Building camera     /     Space  rise     C  descend" : "Back on foot");
         return;
     }
     if (key == "c" && !fly) {
@@ -341,14 +369,15 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     if (holding()) {
         if (key == "lmb" || key == "enter") {
             const auto held = ghost.object;
-            const bool repeat = shift && !held.id && !catalogue.at(held.key).onePerLayout;
+            const bool repeat = shift && paste.empty() && !held.id && !catalogue.at(held.key).onePerLayout;
             const double angle = spin, distance = reach, height = raise;
-            const bool snap = magnet;
+            const bool snap = magnet, reverse = flipped;
             if (place() && repeat && retrieve(held.key)) {
                 spin = angle;
                 reach = distance;
                 raise = height;
                 magnet = snap;
+                flipped = reverse;
                 project();
             }
             return;
@@ -366,12 +395,16 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
             return;
         }
         const double step = shift ? .2 : 1.;
+        if (key == "x" && paste.empty() && canFlipTrack(ghost.object.key)) {
+            flipped = !flipped;
+        }
         if (key == "m") {
             magnet = !magnet;
         }
         if (key == "q" || key == "r") {
-            spin = std::remainder(
-                spin + (key == "q" ? -1 : 1) * (ghost.object.vehicle() ? 180. : (shift ? 1. : 15.)), 360.);
+            spin = std::remainder(spin + (key == "q" ? -1 : 1) *
+                                             (ghost.object.vehicle() && paste.empty() ? 180. : (shift ? 1. : 15.)),
+                                  360.);
         }
         if (key == "wheelup" || key == "wheeldown") {
             reach = std::clamp(reach + (key == "wheelup" ? 1 : -1) * (shift ? 1. : 12.), -280., 280.);
@@ -400,15 +433,34 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     }
     const Hit hit = focus();
     const Id aim = hit.id;
+    if (ctrl && key == "lmb") {
+        if (shift) {
+            selectLine(aim);
+        } else {
+            toggleMark(aim);
+        }
+        return;
+    }
     if (key == "rmb") {
-        selected = aim;
+        if (marked.empty()) {
+            selected = aim;
+            pivot = 0;
+        }
         watch = 0;
         menu(Panel::Context);
         return;
     }
+    if (key == "e" && !marked.empty()) {
+        beginMove();
+        return;
+    }
     if (key == "lmb" || key == "e") {
         watch = 0;
+        clearMarks();
         selected = aim;
+        if (key == "lmb" && aim > 0) {
+            pivot = aim;
+        }
         if (const auto* o = state.get(aim); o && o->rail()) {
             lastTrack = aim;
             if (selectablePaths(o->key)) {
@@ -426,7 +478,11 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     }
     const Id target = watch ? selected : (aim ? aim : selected);
     if (key == "delete") {
-        store(target);
+        if (!marked.empty()) {
+            storeMany(marked);
+        } else {
+            store(target);
+        }
         return;
     }
     if (ctrl && key == "d") {

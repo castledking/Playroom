@@ -1,6 +1,6 @@
 # Playroom
 
-**Version 0.1.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a two-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
+**Version 0.2.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a two-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
 
 ![Grand Tour R40 with trains on the upper and lower circuits](Docs/Screenshots/RailFitOverview.png)
 
@@ -8,14 +8,14 @@
 
 ### Linux release
 
-Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/latest)** from the release assets. From the download directory, make it executable and launch it.
+Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/download/v0.2.0/Playroom-Linux.AppImage)**. From the download directory, make it executable and launch it.
 
 ```sh
 chmod +x Playroom-Linux.AppImage
 ./Playroom-Linux.AppImage
 ```
 
-The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **Playroom-Linux.tar.gz** and keep the extracted files together.
+The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **[Playroom-Linux.tar.gz](https://github.com/castledking/Playroom/releases/download/v0.2.0/Playroom-Linux.tar.gz)** and keep the extracted files together.
 
 ```sh
 tar -xzf Playroom-Linux.tar.gz
@@ -24,10 +24,10 @@ tar -xzf Playroom-Linux.tar.gz
 
 ### Windows and macOS previews
 
-Download [Desktop Preview 1](https://github.com/castledking/Playroom/releases/tag/desktop-preview-1) for your platform. Extract the entire ZIP and keep the folder together.
+Download [Desktop Preview 2](https://github.com/castledking/Playroom/releases/tag/desktop-preview-2) for your platform. Extract the entire ZIP and keep the folder together.
 
-- [Windows x64](https://github.com/castledking/Playroom/releases/download/desktop-preview-1/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
-- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/desktop-preview-1/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
+- [Windows x64](https://github.com/castledking/Playroom/releases/download/desktop-preview-2/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
+- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/desktop-preview-2/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
 
 These previews use the same C++ sandbox, Grand Tour, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
 
@@ -90,7 +90,7 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Action | Input |
 | --- | --- |
 | Move, look, crouch, slow down, move faster | WASD, mouse, C, Shift, left Alt |
-| Toggle building view, rise, descend | B, Space, left Ctrl |
+| Toggle building view, rise, descend | B, Space, C |
 | Select, interact, open context menu | Left-click, E, right-click |
 | Browse toys or stored objects | E on a tote, Tab for the catalogue, L for storage. Click a card or press its number to take that item |
 | Find a toy | Type to filter, Backspace to edit. Click a category or use square brackets. Esc, Tab or right-click closes the menu |
@@ -105,14 +105,29 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Turn, change reach, nudge on room axes | Q / R, wheel, arrows. Hold Shift for finer steps |
 | Adjust height, reset adjustments | Page Up / Down in 12 cm steps, Shift for 1 cm, Home to reset reach and offsets |
 | Toggle 5 cm grid or endpoint magnet | G or M while holding a piece |
-| Extend selected track with the held piece or repeat the last track | F at its usual end, Shift+F at its opposite end |
+| Reverse the placement end of a held incline or curve | X to descend or change the direction of the turn |
+| Extend selected track with the held piece or repeat the last track | F continues a descent or turn. Shift+F connects the far end first |
+| Add or remove individual objects from a selection | Ctrl+left-click. Right-click for group actions. Esc or click empty floor to clear |
+| Select a connected railway, its supports and trains | Ctrl+Shift+left-click a track. Click the end you want to snap first |
+| Pick up a selection | E, then Q / R to rotate, left-click to place, Esc to cancel |
+| Copy and paste | Ctrl+C, Ctrl+V. Aim, rotate with Q / R, then click to place the whole group |
 | Duplicate, return to storage, undo, redo | Ctrl+D, Delete, Ctrl+Z, Ctrl+Y |
 | Switch points | E on an unoccupied turnout. The active route is gold |
 | Control targeted or selected engine | T start/stop, X reverse, minus/plus speed, V camera. The wheel adjusts speed while aiming at a train or riding it |
 | Couple or release | Place a carriage close behind a locomotive on the rails and press K on the carriage. K again releases it and any followers |
 | Save, load, cycle nine slots | F5, F9, square brackets |
 
+### Editing a group
+
+Ctrl+click each piece to include it. A plain click can also start the selection. Mint outlines and a count show which objects are selected. Press **E** to pick them up together. Aim the first selected piece at an open joint to snap the group, or press **M** for free placement. Rotation and height adjustments keep the pieces together. One undo reverses the whole edit.
+
+Use **Ctrl+Shift+click** on an end track to pick out a whole connected line, including stacked supports at its joints. Ctrl+click to adjust the selection before moving it. Include the track under each train and all coupled cars. Delete returns the group to storage. Ctrl+D previews a duplicate immediately. Ctrl+C keeps a copy for repeated Ctrl+V placements.
+
+Include the track under each vehicle when copying a train with other objects. Copies start stopped and retain couplings to copied locomotives. A vehicle copied alone can be placed on a different track. Deselect one-per-layout pieces before copying. Move or include trains before deleting their track.
+
 ### Fitting track together
+
+Interlocking rectangular seams mark the joints between track pieces. When holding a strut, aim at a raised joint. Two arrows point to the seam and the HUD reads **Snapped · Joint**. Existing layouts get these markings automatically.
 
 New curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
 
@@ -132,7 +147,7 @@ Each layout has **one Double tower, one Mountain and one Mountain incline**. The
 - **Turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
 - **Double tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
 - **Upper crossing** has four sockets. Press **2** or **3**, aim at an open track end on the second storey and click. You can build the whole upper line with no struts. For a hidden exit, right-click the tower and press **2** to build across the arch or **3** to build parallel to it. Retrieve a track and press **F** to attach it.
-- **Inclines** climb 12 cm. Search for `curved left` or `curved right` for a climbing quarter turn. Place an incline, retrieve a bridge and press **F**. Retrieve another incline and press **Shift+F** to connect its high end first. Raised straights and curves gain blue railings automatically.
+- **Inclines** climb 12 cm. Search for `curved left` or `curved right` for a climbing quarter turn. Aim at a raised joint and press **X** to preview the descent. Click to place it, then press **F** to keep descending. You can also use **Shift+F** with a fresh incline to connect its high end first. Struts targeting a joint over the phone ledge stack from the shelf. Raised straights and curves gain blue railings automatically.
 - **Struts** are optional. Press **8**, aim at a raised joint and click. Each strut has two legs with room for a lower train between them. **F** stacks another 12 cm strut. Moving or removing one leaves the rails where they are.
 - **Bridges** start 12 cm above the floor with four attached piers. For a higher bridge, place a strut with **8**, then press **9** for red or **0** for blue. Aim at the top of the strut and click, or use **F** with the strut selected. **Shift+F** sends the span the opposite way. Press **8** again, aim at either hanging foot at the far end and click to [slide the second strut underneath](Docs/Screenshots/BridgeFootSnap.png). The truss bridge works the same way. **Page Down** allows a flat span at floor level.
 - **Tunnel hills** carry a straight or curved track above an independent straight tunnel. Attach a hill to a ramp crest with **F** to connect its upper track. Right-click the hill to choose the other line.
@@ -148,7 +163,7 @@ See the [track profile](Docs/Architecture.md#track-profile) for the bed width, r
 
 [Clock and desk](Docs/Screenshots/SplitEntryDesk.png) · [Jade lamp](Docs/Screenshots/SplitEntryLamp.png) · [Futon and window](Docs/Screenshots/SplitEntryFuton.png) · [TV and ledge](Docs/Screenshots/SplitEntryLedge.png) · [Rotary phone](Docs/Screenshots/SplitEntryPhone.png)
 
-Aim at the rotary phone and press **E** to pick it up. Aim at the top of the wooden ledge and left-click to put it down. The chair and tall lamp are available through **Tab**.
+Aim at the rotary phone and press **E** to pick it up. Aim at the top of the wooden ledge and left-click to put it down. The ledge lines up with the eleventh railway level (132 cm). Two struts on the wood reach the 156 cm crossing above the phone. The chair and tall lamp are available through **Tab**.
 
 ## Build from source
 

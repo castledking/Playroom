@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include "Shaders.h"
 #include "ItemIcon.h"
+#include "TrackMesh.h"
 #if defined(_WIN32)
 #include "WinOpenGL.h"
 #elif defined(__APPLE__)
@@ -67,6 +68,7 @@ Point rgb(unsigned value) {
 
 struct Vertex {
     Point p, n;
+    Point tint = Vec3{1, 1, 1};
 };
 std::vector<Vertex> mesh(Form form) {
     std::vector<Vertex> out;
@@ -104,7 +106,22 @@ std::vector<Vertex> mesh(Form form) {
     return out;
 }
 
-// Batch by primitive so hundreds of rail pieces cost three draw calls per pass.
+std::vector<Vertex> mesh(const RailDef& definition, bool raised, int branch) {
+    const auto data = trackMesh(definition, raised, branch);
+    std::vector<Vertex> out;
+    out.reserve(data.indices.size());
+    // Unreal winds its triangles opposite to our OpenGL primitives.
+    for (size_t i = 0; i < data.indices.size(); i += 3) {
+        for (int corner : {0, 2, 1}) {
+            const auto& v = data.vertices[data.indices[i + corner]];
+            out.push_back({v.position, v.normal, rgb(v.color)});
+        }
+    }
+    return out;
+}
+
+// Share one instance buffer per primitive or unique mould, regardless of
+// how many times that track is placed in the room.
 struct Instance {
     Point center, x, y, z, color;
     float material;
@@ -124,10 +141,12 @@ struct Batch {
     }
     ~Batch() { glDeleteBuffers(1, &buffer); }
 };
-using Group = std::array<Batch, 3>;
-void append(Group& group, const Part& part) {
-    const Basis parent = orientation(part.pose.yaw, part.pitch);
+using Primitives = std::array<Batch, 3>;
+void appendShapes(Primitives& group, const Part& part, const Basis& parent, bool hasSurface) {
     for (const auto& s : *part.shapes) {
+        if (hasSurface && s.trackProxy) {
+            continue;
+        }
         const Vec3 pos = part.pose.pos + parent.apply(s.center);
         const Basis basis = orientation(s.yaw, s.pitch, s.roll);
         float material = 0;
@@ -140,8 +159,8 @@ void append(Group& group, const Part& part) {
         if (part.id == 0 && (s.traceOnly || pos.z > 200 || s.size.z > 107)) {
             material = -1; // roof and partitions
         }
-        if (s.color == 0xc9edf1 || s.color == 0xffdd92 || s.color == 0xfff1cd) {
-            material = -2;
+        if (part.id == -3 || s.color == 0xc9edf1 || s.color == 0xffdd92 || s.color == 0xfff1cd) {
+            material = -2; // light sources and snap markers do not cast shadows
         }
         group[int(s.form)].items.push_back({pos, parent.apply(basis.x) * (s.size.x * .5),
                                             parent.apply(basis.y) * (s.size.y * .5),
@@ -156,8 +175,7 @@ void attribute(int index, int count, size_t stride, size_t start, bool instanced
 struct Mesh {
     GLuint vao = 0, vertices = 0;
     GLsizei count = 0;
-    void init(Form form) {
-        auto data = mesh(form);
+    void init(const std::vector<Vertex>& data) {
         count = data.size();
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
@@ -166,6 +184,7 @@ struct Mesh {
         glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * count, data.data(), GL_STATIC_DRAW);
         attribute(0, 3, sizeof(Vertex), 0);
         attribute(1, 3, sizeof(Vertex), sizeof(Point));
+        attribute(7, 3, sizeof(Vertex), 2 * sizeof(Point));
     }
     void draw(const Batch& batch) const {
         if (batch.items.empty()) {
@@ -181,6 +200,62 @@ struct Mesh {
     ~Mesh() {
         glDeleteVertexArrays(1, &vao);
         glDeleteBuffers(1, &vertices);
+    }
+};
+
+using TrackCache = std::map<std::tuple<std::string, bool, int>, Mesh>;
+
+struct Group {
+    Primitives primitives;
+    std::map<const Mesh*, Batch> tracks;
+    void clear() {
+        for (auto& batch : primitives) {
+            batch.items.clear();
+        }
+        for (auto& [surface, batch] : tracks) {
+            batch.items.clear();
+        }
+    }
+    void append(const Part& part, TrackCache& cache) {
+        const Basis parent = orientation(part.pose.yaw, part.pitch);
+        bool hasSurface = false;
+        if (part.rail) {
+            const bool raised = part.pose.pos.z >= railRise - .001;
+            auto [it, inserted] = cache.try_emplace(std::make_tuple(part.rail->key, raised, part.branch));
+            auto& surface = it->second;
+            if (inserted) {
+                surface.init(mesh(*part.rail, raised, part.branch));
+            }
+            hasSurface = surface.count > 0;
+            if (hasSurface) {
+                tracks[&surface].items.push_back({part.pose.pos, parent.x, parent.y, parent.z, Vec3{1, 1, 1}, 0});
+            }
+        }
+        if (part.shapes) {
+            appendShapes(primitives, part, parent, hasSurface);
+        }
+    }
+    void upload() {
+        for (auto& batch : primitives) {
+            batch.upload();
+        }
+        for (auto& [surface, batch] : tracks) {
+            batch.upload();
+        }
+    }
+    void draw(const Mesh* meshes, GLint shape = -1) const {
+        for (int i = 0; i < 3; ++i) {
+            if (shape >= 0) {
+                glUniform1i(shape, i);
+            }
+            meshes[i].draw(primitives[i]);
+        }
+        if (!tracks.empty() && shape >= 0) {
+            glUniform1i(shape, 3); // Use the mould's actual normals, without the box edge treatment.
+        }
+        for (const auto& [surface, batch] : tracks) {
+            surface->draw(batch);
+        }
     }
 };
 
@@ -280,6 +355,7 @@ struct FontCache {
 
 struct Renderer::Impl {
     Mesh meshes[3];
+    TrackCache trackCache;
     Group stationary, moving, ghost;
     unsigned revision = ~0u;
     bool valid = true;
@@ -307,7 +383,7 @@ struct Renderer::Impl {
         light("wingLight", room.wingLight());
         light("closetLight", room.closetLight());
         for (int i = 0; i < 3; ++i) {
-            meshes[i].init(Form(i));
+            meshes[i].init(mesh(Form(i)));
         }
         glGenVertexArrays(1, &quad);
         glGenFramebuffers(1, &fbo);
@@ -359,39 +435,30 @@ struct Renderer::Impl {
     }
     void prepare(const Frame& frame) {
         const bool dirty = frame.revision != revision;
-        for (auto* group : {&stationary, &moving, &ghost}) {
-            if (group != &stationary || dirty) {
-                for (auto& batch : *group) {
-                    batch.items.clear();
-                }
-            }
-        }
+        moving.clear();
+        ghost.clear();
         if (dirty) {
+            stationary.clear();
             deskLight = {0, 0, -10000};
         }
         for (const auto& part : frame.parts) {
-            if (!part.shapes) {
-                continue;
-            }
             if (part.id == -2) {
                 valid = part.valid;
-                append(ghost, part);
+                ghost.append(part, trackCache);
             } else if (part.moving || part.id < 0) {
-                append(moving, part);
+                moving.append(part, trackCache);
             } else if (dirty) {
                 if (part.model == "desk") {
                     deskLight = part.pose.world(Room::deskLight);
                 }
-                append(stationary, part);
+                stationary.append(part, trackCache);
             }
         }
-        for (auto* group : {&stationary, &moving, &ghost}) {
-            if (group != &stationary || dirty) {
-                for (auto& batch : *group) {
-                    batch.upload();
-                }
-            }
+        if (dirty) {
+            stationary.upload();
         }
+        moving.upload();
+        ghost.upload();
         revision = frame.revision;
     }
     void world(const Camera& camera, int w, int h) {
@@ -403,10 +470,8 @@ struct Renderer::Impl {
         glClear(GL_DEPTH_BUFFER_BIT);
         glUseProgram(depth);
         glUniform1i(glGetUniformLocation(depth, "depthOnly"), 1);
-        for (int i = 0; i < 3; ++i) {
-            meshes[i].draw(stationary[i]);
-            meshes[i].draw(moving[i]);
-        }
+        stationary.draw(meshes);
+        moving.draw(meshes);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, w, h);
         glClearColor(.77f, .81f, .83f, 1);
@@ -425,17 +490,11 @@ struct Renderer::Impl {
         auto shape = glGetUniformLocation(scene, "shape");
         auto preview = glGetUniformLocation(scene, "preview");
         glUniform4f(preview, 0, 0, 0, 0);
-        for (int i = 0; i < 3; ++i) {
-            glUniform1i(shape, i);
-            meshes[i].draw(stationary[i]);
-            meshes[i].draw(moving[i]);
-        }
+        stationary.draw(meshes, shape);
+        moving.draw(meshes, shape);
         glEnable(GL_BLEND);
         glUniform4f(preview, valid ? .14f : 1.f, valid ? .96f : .22f, valid ? .77f : .17f, .64f);
-        for (int i = 0; i < 3; ++i) {
-            glUniform1i(shape, i);
-            meshes[i].draw(ghost[i]);
-        }
+        ghost.draw(meshes, shape);
     }
     void overlay(const std::vector<Ink>& items, int w, int h) {
         glDisable(GL_DEPTH_TEST);

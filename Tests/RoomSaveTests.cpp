@@ -166,6 +166,41 @@ void preserveEdits() {
     EXPECT(game.load(bytes) && game.save() == bytes);
 }
 
+void raisePhoneLedge() {
+    const auto room = makeRoom();
+    Sandbox game(room);
+    auto before = game.layout();
+    auto& phone = before.objects.at(12);
+    const double oldTop = room.height / 2;
+    const Vec3 middle = room.phoneSpot() + Vec3{4, .75, oldTop - room.ledgeHeight()};
+    phone.pose = {middle, 5};
+    const Vec3 foot = middle - Vec3{longRun / 2, 0, 0};
+    // Upper tier has an earlier ID. The floor-built railway is already at the right height.
+    before.objects.emplace(13, Object{13, "strut", {foot + Vec3{0, 0, railRise}, 0}});
+    before.objects.emplace(14, Object{14, "strut", {foot, 0}});
+    const Vec3 deck{foot.x, foot.y, 13 * railRise};
+    before.objects.emplace(15, Object{15, "long", {deck, 0}});
+    before.objects.emplace(16, Object{16, "incline", {deck + Vec3{-longRun, 0, -railRise}, 0}});
+    // A separate run built directly on the old shelf extends beyond its edge.
+    const Vec3 shelfEnd = middle + Vec3{120, 0, 0};
+    before.objects.emplace(17, Object{17, "long", {shelfEnd, -90}});
+    before.objects.emplace(18, Object{18, "short", {shelfEnd - Vec3{0, longRun, 0}, -90}});
+    before.objects.emplace(19, Object{19, "support", {middle + Vec3{100, 0, 0}, 0}, 0, true});
+    EXPECT(game.load(save(before)));
+    const auto& after = game.layout();
+    EXPECT(game.network().links().size() == 2);
+    for (Id id : {12, 13, 14, 15, 16, 17, 18, 19}) {
+        const bool lift = id == 12 || id == 13 || id == 14 || id == 17 || id == 18;
+        const auto& a = before.objects.at(id).pose;
+        const auto& b = after.objects.at(id).pose;
+        EXPECT((b.pos - a.pos - Vec3{0, 0, lift ? room.ledgeHeight() - oldTop : 0}).length() < .001);
+        EXPECT(b.yaw == a.yaw);
+    }
+    EXPECT(!after.get(19));
+    const auto converted = game.save();
+    EXPECT(game.load(converted) && game.save() == converted);
+}
+
 void preserveDoorClearance() {
     auto room = makeRoom();
     Sandbox game(room);
@@ -209,6 +244,7 @@ int main() {
     migrateSplitEntry();
     preserveSplitEdits();
     preserveEdits();
+    raisePhoneLedge();
     preserveDoorClearance();
     rejectConflict();
     std::cout << "Room save tests passed\n";

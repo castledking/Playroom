@@ -9,13 +9,14 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec3 center;
 layout(location=3) in mat3 axes;
 layout(location=6) in vec4 paint;
+layout(location=7) in vec3 tint;
 uniform bool depthOnly;
 uniform vec3 roomSize;
 uniform vec3 eye;
 uniform mat3 view;
 uniform vec2 focal;
-out vec3 world, N, shadow, local;
-flat out vec4 surface;
+out vec3 world, N, shadow, local, albedoTint;
+flat out float material;
 flat out mat3 basis;
 flat out vec3 extent;
 void main() {
@@ -24,7 +25,8 @@ void main() {
     basis = mat3(axes[0]/extent.x, axes[1]/extent.y, axes[2]/extent.z);
     local = vertex*extent;
     N = basis * (normal/extent);
-    surface = paint;
+    albedoTint = paint.rgb * tint;
+    material = paint.a;
     vec2 sunOffset = vec2(-.61,.22);
     vec2 shadowSpan = (roomSize.xy + abs(sunOffset)*roomSize.z)*.5;
     vec2 mid = (roomSize.xy + sunOffset*roomSize.z)*.5;
@@ -43,8 +45,8 @@ constexpr const char* depth = "#version 330\nvoid main() {}";
 
 constexpr const char* lighting = R"GLSL(
 #version 330
-in vec3 world, N, shadow, local;
-flat in vec4 surface;
+in vec3 world, N, shadow, local, albedoTint;
+flat in float material;
 flat in mat3 basis;
 flat in vec3 extent;
 uniform vec3 eye;
@@ -87,16 +89,16 @@ void main() {
         vec3 edge = max(abs(local)-extent+bevel,0.);
         n=normalize(basis*(sign(local)*edge));
     }
-    vec3 albedo=surface.rgb;
-    bool floorBoard=surface.a==3.;
-    if (floorBoard || surface.a==1.) {
+    vec3 albedo=albedoTint;
+    bool floorBoard=material==3.;
+    if (floorBoard || material==1.) {
         vec2 uv=extent.x>extent.y ? world.xy : world.yx;
         uv.y+=noise(uv*vec2(.025,.12))*.8;
         float rough = noise(uv*vec2(.18,3.));
         float grain = noise(uv*vec2(.045,.56))-.5;
         albedo*=.96+rough*.08+grain*.14;
     }
-    float light=surface.a<0. ? 1. : visibility(n,sun);
+    float light=material<0. ? 1. : visibility(n,sun);
     float facing=max(dot(n,sun),0.);
     // Late afternoon shaft through the window. Penumbra widens away from the sill.
     float distanceToWindow = roomSize.x - world.x;
@@ -122,7 +124,7 @@ void main() {
     vec3 H=normalize(sun+V);
     float shine=pow(max(dot(n,H),0.),floorBoard ? 22. : 56.)*facing*light;
     vec3 result=pow(max(albedo*albedo*lit*occlusion+shine*(floorBoard ? .08 : .16),vec3(0)),vec3(.5));
-    if (surface.a==-2.) result=albedo*1.14;
+    if (material==-2.) result=albedo*1.14;
     if (preview.a>0.) result=mix(result,preview.rgb,.60);
     color=vec4(result,preview.a>0. ? preview.a : 1.);
 }

@@ -1,4 +1,5 @@
 #include "Shapes.h"
+#include "Rail.h"
 #include <utility>
 
 // All dimensions are centimetres. Movable models use floor / bottom centre
@@ -630,6 +631,11 @@ Shapes accessDoor() {
 } // namespace play::roomart
 
 namespace play {
+double Room::ledgeHeight() const {
+    // A ramp from the floor and a stack standing on the cap share one elevation grid.
+    return std::ceil(height / (2 * railRise)) * railRise;
+}
+
 Room makeRoom(double depth, double width, double height, RoomOptions options) {
     using namespace roomart;
     Room r;

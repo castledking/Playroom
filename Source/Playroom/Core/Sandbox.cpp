@@ -172,8 +172,16 @@ void Sandbox::checkpoint() {
     future.clear();
 }
 void Sandbox::clearHand() {
-    const bool returning = ghost.object.id != 0;
+    const bool returning = ghost.object.id != 0 || !moveSource.empty();
+    if (!moveSource.empty()) {
+        moveSource.clear();
+        remaining = {};
+        refreshStruts();
+    }
+    anchorPorts.clear();
+    flipped = false;
     ghost = {};
+    paste.clear();
     reach = raise = spin = 0;
     nudge = {};
     magnet = true;
@@ -185,11 +193,10 @@ void Sandbox::clearHand() {
         }
     }
 }
-void Sandbox::rebuild(Id newTrack) {
-    graph = state.network();
+void Sandbox::refreshStruts(Id newTrack) {
     struts.clear();
     for (auto& [id, o] : state.objects) {
-        if (!o.stored && o.strut()) {
+        if (!o.stored && o.strut() && !lifted(id)) {
             // A lower line added after its supports turns their openings
             // in the same edit. Loading and undo preserve the original poses.
             if (newTrack) {
@@ -198,6 +205,10 @@ void Sandbox::rebuild(Id newTrack) {
             struts.push_back(o.pose);
         }
     }
+}
+void Sandbox::rebuild(Id newTrack) {
+    graph = state.network();
+    refreshStruts(newTrack);
     // Keep the previous stop when an existing layout uses the space
     // where the open leaf would now fold back against the wall.
     constexpr double oldStop = 114;
@@ -238,6 +249,7 @@ void Sandbox::undo(bool redo) {
         return;
     }
     clearHand();
+    clearMarks();
     dst.push_back(std::move(state));
     state = std::move(src.back());
     src.pop_back();
@@ -258,6 +270,7 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
     // undo history. Vehicles are anchored to tracks validated by the decoder.
     const Id firstNew = loaded->next;
     const auto moved = loaded->adaptToRoom(room);
+    const bool raised = raiseLedgeItems(*loaded);
     const Pose door{room.hinge, loaded->open ? room.openYaw : 0};
     const bool movedDoor =
         std::any_of(moved.begin(), moved.end(), [&](Id id) { return loaded->objects.at(id).bin(); });
@@ -305,6 +318,7 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
     state = std::move(*loaded);
     panel = Panel::None;
     watch = selected = lastTrack = 0;
+    clearMarks();
     clearHand();
     history.clear();
     future.clear();
@@ -313,8 +327,8 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
     fly = crouched = false;
     feet = room.spawn;
     view = {feet + Vec3{0, 0, 159}, room.spawnYaw, -10};
-    notice(moved.empty() && state.next == firstNew ? "Layout restored"
-                                                   : "Layout restored   /   Room furnishings updated");
+    notice(moved.empty() && state.next == firstNew && !raised ? "Layout restored"
+                                                              : "Layout restored   /   Room furnishings updated");
     return true;
 }
 
@@ -328,26 +342,39 @@ bool Sandbox::occupied(Id id) const {
 }
 
 bool Sandbox::store(Id id) {
-    Object* o = active(id);
-    if (!o) {
+    return storeMany({id});
+}
+
+bool Sandbox::storeMany(const std::set<Id>& ids) {
+    if (ids.empty() || std::any_of(ids.begin(), ids.end(), [&](Id id) { return !state.get(id); })) {
         return false;
     }
-    if (o->rail() && occupied(id)) {
-        notice("Move the train off this track first");
-        return false;
+    for (const auto& [id, o] : state.objects) {
+        if (!o.stored && o.vehicle() && ids.contains(o.at.id) && !ids.contains(id)) {
+            notice("Move the train off this track first");
+            return false;
+        }
     }
+    // Remove all bases before settling anything left on top of them.
     checkpoint();
-    o->running = false;
-    o->stored = true;
-    o->parent = 0;
-    if (!o->vehicle() && !o->rail()) {
-        settleAbove(*o);
+    for (Id id : ids) {
+        Object& o = state.objects.at(id);
+        o.running = false;
+        o.stored = true;
+        o.parent = 0;
+    }
+    for (Id id : ids) {
+        const auto& o = state.objects.at(id);
+        if (!o.vehicle() && !o.rail()) {
+            settleAbove(o);
+        }
     }
     for (auto& [key, child] : state.objects) {
         if (child.parent && !engineFor(key)) {
             child.parent = 0;
         }
     }
+    clearMarks();
     clearHand();
     rebuild();
     notice("Returned to storage     /     L  restore items");
@@ -504,7 +531,7 @@ void Sandbox::animate(double seconds) {
             doorYaw = next;
         }
     }
-    if (holding() && ghost.object.id) {
+    if (!moveSource.empty() || (holding() && ghost.object.id)) {
         return;
     }
     // Advance the whole consist atomically. At an open end the train stays
@@ -625,17 +652,26 @@ Frame Sandbox::frame(double aspect) const {
     out.parts.push_back({0, {}, &room.shell});
     out.parts.push_back({-1, {room.hinge, doorYaw}, &room.door, 0, true, true});
     for (const auto& [id, o] : state.objects) {
-        if (!o.stored && id != ghost.object.id) {
+        if (!o.stored && id != ghost.object.id && !lifted(id)) {
             out.parts.push_back(part(o));
         }
     }
-    if (holding()) {
-        Part preview{-2, ghost.object.pose, &shapes(ghost.object), ghost.pitch, ghost.valid, true};
-        if (ghost.object.rail()) {
-            preview.rail = &rails().at(ghost.object.key);
-            preview.branch = ghost.object.branch;
+    drawGuides(out);
+    auto preview = [&](const Proposal& placement) {
+        const auto& o = placement.object;
+        Part piece{-2, o.pose, &shapes(o), placement.pitch, ghost.valid, true};
+        if (o.rail()) {
+            piece.rail = &rails().at(o.key);
+            piece.branch = o.branch;
         }
-        out.parts.push_back(preview);
+        out.parts.push_back(piece);
+    };
+    if (!paste.empty()) {
+        for (const auto& piece : paste) {
+            preview(piece);
+        }
+    } else if (holding()) {
+        preview(ghost);
     }
     const double ratio = std::isfinite(aspect) && aspect > 0 ? aspect : 16. / 9;
     const double scale = hudScale(ratio, 1.);

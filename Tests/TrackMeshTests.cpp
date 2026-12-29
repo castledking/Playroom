@@ -79,6 +79,58 @@ Profile cap(const TrackMesh& mesh, Vec3 centre, Vec3 outward) {
     return {deck[1] - deck[0], heads[1] - heads[0]};
 }
 
+// Walk each socket from the outside in. Both gaps must coincide when a
+// neighbouring piece faces back at us. Only one side carries the rectangular tab.
+void connector(const TrackMesh& mesh, Vec3 centre, Vec3 inward, bool socket, bool guarded) {
+    const Vec3 right{-inward.y, inward.x, 0};
+    std::vector<double> ends;
+    unsigned ink = 0;
+    for (const auto& v : mesh.vertices) {
+        const Vec3 delta = v.position - centre;
+        if (close(delta.dot(inward), 0) && delta.z > bedTop + epsilon && delta.z < bedTop + .1 &&
+            v.normal.z > .99) {
+            ends.push_back(delta.dot(right));
+            ink = v.color;
+        }
+    }
+    if (!socket) {
+        EXPECT(ends.empty()); // No false snap target at the blind end of a buffer.
+        return;
+    }
+    std::sort(ends.begin(), ends.end());
+    EXPECT(ends.size() == 6); // Two outside edges, two tab openings, no duplicate on a shared turnout.
+    for (int i = 0; i < 3; ++i) {
+        EXPECT(close(ends[i], -ends[5 - i]));
+    }
+    EXPECT(ends[3] > .54 && ends[4] > ends[3] && ends[4] < railGauge / 2 - railHeadWidth / 2);
+    EXPECT(ends[4] - ends[3] >= .95);
+    EXPECT(ends.back() > railGauge / 2 + railHeadWidth / 2);
+    int heads = 0, rails = 0;
+    bool nearSide = false, farSide = false, tip = false;
+    for (const auto& v : mesh.vertices) {
+        if (v.color != ink || v.normal.z < .99) {
+            continue;
+        }
+        const Vec3 delta = v.position - centre;
+        const double x = delta.dot(inward), y = delta.dot(right);
+        if (x > .85 && x < 2.55 && std::abs(y) > .54 && std::abs(y) < railGauge / 2 - railHeadWidth / 2 &&
+            std::abs(delta.z - bedTop) < .2) {
+            EXPECT(y > 0);
+            if (x < 1.3) {
+                nearSide |= std::abs(y - ends[3]) < .06;
+                farSide |= std::abs(y - ends[4]) < .06;
+            }
+            tip |= x > 1.95;
+        }
+        if (close(x, 0)) {
+            heads += close(delta.z, railTop);
+            rails += delta.z > 2 && delta.z < 4;
+        }
+    }
+    EXPECT(nearSide && farSide && tip && heads == 4);
+    EXPECT((rails > 0) == guarded);
+}
+
 // Posts are box instances. Test both ends against the swept mesh by
 // intersecting a vertical line through each post with the actual triangles.
 void guardPosts(const RailDef& def, const TrackMesh& mesh, bool raised) {
@@ -153,17 +205,21 @@ int main() {
                 variant = key + (raised ? " raised" : " base") + (branch ? " branch" : "");
                 const auto mesh = trackMesh(def, raised, branch);
                 triangles(mesh);
+                const bool guarded = isIncline(key) || (raised && hasRaisedVariant(key));
                 for (const auto& port : def.ports) {
-                    const auto end = cap(mesh, port.pos, Vec3{1, 0, 0}.rotated(port.yaw));
+                    const Vec3 outward = Vec3{1, 0, 0}.rotated(port.yaw);
+                    const auto end = cap(mesh, port.pos, outward);
                     EXPECT(close(end.bed, standard.bed) && close(end.rail, standard.rail));
+                    connector(mesh, port.pos, outward * -1, true, guarded);
                 }
                 for (const auto& path : def.paths) {
                     if (path.to < 0) {
                         const Sample end = path.sample(path.length);
                         cap(mesh, end.pos + end.tangent * def.bufferLength, end.tangent);
+                        connector(mesh, end.pos + end.tangent * def.bufferLength, end.tangent * -1, false, false);
                     }
                 }
-                if (isIncline(key) || (raised && hasRaisedVariant(key))) {
+                if (guarded) {
                     guardPosts(def, mesh, raised);
                 }
             }

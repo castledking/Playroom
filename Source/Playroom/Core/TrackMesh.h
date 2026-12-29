@@ -3,7 +3,7 @@
 
 namespace play {
 // One reusable, local-space surface per track type, level and switch state.
-// The collision and SDL recipes remain separate from the high detail mesh.
+// Unreal and SDL share the visible mould. Cosmetic joints never affect collision.
 struct TrackVertex {
     Vec3 position, normal;
     unsigned color;

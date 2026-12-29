@@ -8,10 +8,10 @@ namespace {
 constexpr int maxObjects = 8192;
 }
 
-Graph Layout::network() const {
+Graph Layout::network(const std::set<Id>& exclude) const {
     std::vector<Piece> pieces;
     for (const auto& [id, o] : objects) {
-        if (!o.stored && o.rail()) {
+        if (!o.stored && o.rail() && !exclude.contains(id)) {
             pieces.push_back({id, o.key, o.pose, o.branch});
         }
     }

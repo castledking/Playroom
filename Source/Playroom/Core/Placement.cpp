@@ -205,7 +205,7 @@ Hit Sandbox::trace(Vec3 start, Vec3 direction, Id skip, bool surface, bool ignor
     test(0, {}, room.shell);
     test(-1, {room.hinge, doorYaw}, room.door);
     for (const auto& [id, o] : state.objects) {
-        if (o.stored || id == skip || (surface && (o.rail() || o.vehicle())) || (ignoreStruts && o.strut())) {
+        if (o.stored || id == skip || lifted(id) || (surface && (o.rail() || o.vehicle())) || (ignoreStruts && o.strut())) {
             continue;
         }
         test(id, part(o).pose, shapes(o), &bounds.at(o.key));
@@ -244,7 +244,7 @@ bool Sandbox::canStand(Vec3 base, double height, double angle) const {
         }
     }
     for (const auto& [id, o] : state.objects) {
-        if (o.stored || id == ghost.object.id || walkOver(o)) {
+        if (o.stored || id == ghost.object.id || lifted(id) || walkOver(o)) {
             continue;
         }
         const Vec3 local = o.pose.local(base);
@@ -332,7 +332,7 @@ bool Sandbox::intersects(const Object& candidate) const {
     for (const auto& [id, o] : state.objects) {
         // Scenery can be fitted later. Neither a post nor its crossbar can
         // veto a rail edit. The graph still checks every rail and building.
-        if (o.stored || id == candidate.id || o.vehicle() || (candidate.rail() && (o.rail() || o.strut()))) {
+        if (o.stored || id == candidate.id || lifted(id) || o.vehicle() || (candidate.rail() && (o.rail() || o.strut()))) {
             continue;
         }
         const auto& a = bounds.at(candidate.key);
@@ -350,10 +350,10 @@ bool Sandbox::intersects(const Object& candidate) const {
 
 // Drop supported props as part of the same edit as removing or moving
 // their base. Leave deliberately raised toys and railway assemblies alone.
-void Sandbox::settleAbove(const Object& support) {
+void Sandbox::settleAbove(const Object& support, const std::set<Id>& exclude) {
     std::vector<Object*> above;
     for (auto& [id, o] : state.objects) {
-        if (!o.stored && id != support.id && !o.rail() && !o.vehicle() && o.pose.pos.z > support.pose.pos.z) {
+        if (!o.stored && id != support.id && !exclude.contains(id) && !o.rail() && !o.vehicle() && o.pose.pos.z > support.pose.pos.z) {
             above.push_back(&o);
         }
     }
@@ -436,7 +436,7 @@ Proposal Sandbox::propose(Object o, bool exact) const {
             p.reason = "Tower needs the floor";
             return p;
         }
-        const auto snap = graph.snap({o.id, o.key, o.pose, o.branch}, exact ? 0 : 13);
+        const auto snap = placementGraph().snap({o.id, o.key, o.pose, o.branch}, exact ? 0 : 13);
         p.object.pose = snap.pose;
         p.connections = snap.connections;
         if (!snap.valid) {
@@ -480,19 +480,20 @@ std::optional<Pose> Sandbox::strutTop(double range) const {
 
 // Compare targets in 3D against the cursor ray. A deck, cable or lower
 // railway can be in front of the socket or foot the player is pointing at.
-std::optional<Pose> Sandbox::strutTarget(Id skip) const {
+std::optional<Pose> Sandbox::strutTarget(Id skip, std::optional<Pose>& joint) const {
     const Vec3 dir = view.forward();
     const double limit = fly ? 1000 : 310;
     std::optional<Pose> anchor;
     double best = 6;
-    auto offer = [&](Vec3 aim, Vec3 center, double yaw) {
+    auto offer = [&](Vec3 aim, Vec3 center, double yaw, bool divider = false) {
         const Vec3 delta = aim - view.pos;
         const double depth = delta.dot(dir);
         if (depth <= 0 || depth > limit) {
             return;
         }
         const double distance = (delta - dir * depth).length();
-        if (distance < best) {
+        if (distance < best || (divider && anchor && !joint && distance == best)) {
+            joint = divider ? std::optional<Pose>{{center, yaw}} : std::nullopt;
             best = distance;
             anchor = Pose{{center.x, center.y, 0}, yaw};
         }
@@ -521,22 +522,94 @@ std::optional<Pose> Sandbox::strutTarget(Id skip) const {
             for (const auto& port : def.ports) {
                 const Vec3 point = o.pose.world(port.pos);
                 if (point.z >= railRise - .001) {
-                    offer(point + Vec3{0, 0, 1}, point, o.pose.yaw + port.yaw);
+                    offer(point + Vec3{0, 0, 1}, point, o.pose.yaw + port.yaw, true);
                 }
             }
         }
     }
     if (anchor) {
+        anchor->pos.z = shelfBelow(anchor->pos);
         faceUnderpass(*anchor);
+        std::vector<Pose> stack;
         for (const auto& [id, o] : state.objects) {
             if (id != skip && !o.stored && o.strut() &&
                 std::hypot(o.pose.pos.x - anchor->pos.x, o.pose.pos.y - anchor->pos.y) < .001) {
-                anchor->pos.z = std::max(anchor->pos.z, o.pose.pos.z + railRise);
-                anchor->yaw = o.pose.yaw;
+                stack.push_back(o.pose);
             }
+        }
+        // Replacing a lower strut should fill the gap under the next tier.
+        std::sort(stack.begin(), stack.end(), [](Pose a, Pose b) { return a.pos.z < b.pos.z; });
+        for (const Pose& tier : stack) {
+            anchor->yaw = tier.yaw;
+            if (tier.pos.z > anchor->pos.z + .001) {
+                break;
+            }
+            anchor->pos.z = std::max(anchor->pos.z, tier.pos.z + railRise);
         }
     }
     return anchor;
+}
+
+double Sandbox::shelfBelow(Vec3 point) const {
+    double height = 0;
+    for (const auto& shelf : room.shell) {
+        if (!shelf.shelf) {
+            continue;
+        }
+        const Vec3 local = (point - shelf.center).rotated(-shelf.yaw);
+        if (std::abs(local.x) <= shelf.size.x / 2 && std::abs(local.y) <= shelf.size.y / 2) {
+            height = std::max(height, shelf.center.z + shelf.size.z / 2);
+        }
+    }
+    return height;
+}
+
+bool Sandbox::raiseLedgeItems(Layout& layout) const {
+    // Earlier rooms put the wood at exactly half ceiling height. Only lift
+    // objects resting on that plane, never a floor-built approach crossing it.
+    const double oldTop = room.height / 2, rise = room.ledgeHeight() - oldTop;
+    if (rise < .001) {
+        return false;
+    }
+    std::vector<Id> track;
+    std::vector<Object*> posts;
+    bool changed = false;
+    for (auto& [id, o] : layout.objects) {
+        if (o.stored || o.vehicle() || o.pose.pos.z < oldTop - .001 || !shelfBelow(o.pose.pos)) {
+            continue;
+        }
+        if (o.strut()) {
+            posts.push_back(&o);
+        } else if (std::abs(o.pose.pos.z - oldTop) < .001) {
+            if (o.rail()) {
+                track.push_back(id);
+            } else {
+                o.pose.pos.z = room.ledgeHeight();
+            }
+            changed = true;
+        }
+    }
+    // Move an old shelf-built line as a unit, preserving every vehicle cursor.
+    if (!track.empty()) {
+        for (Id id : layout.network().connected(track)) {
+            layout.objects.at(id).pose.pos.z += rise;
+        }
+    }
+    // Match the original column bases before translating any upper tiers.
+    for (auto* base : posts) {
+        if (std::abs(base->pose.pos.z - oldTop) >= .001) {
+            continue;
+        }
+        const Vec3 foot = base->pose.pos;
+        for (auto* post : posts) {
+            const Vec3 delta = post->pose.pos - foot;
+            if (std::hypot(delta.x, delta.y) < .001 && std::abs(std::remainder(delta.z, railRise)) < .001) {
+                post->pose.pos.z += rise;
+                changed = true;
+            }
+        }
+    }
+    return changed;
 }
 
 void Sandbox::project() {
@@ -546,24 +619,28 @@ void Sandbox::project() {
     const double limit = fly ? 1000 : 310;
     const bool aiming = magnet && !reach && !nudge.length();
     const bool bridge = isBridge(o.key);
-    if (aiming && o.rail() && o.key != "tower") {
+    if (paste.empty() && aiming && o.rail() && o.key != "tower") {
         const auto& def = rails().at(o.key);
-        const auto& entry = def.ports[def.paths.front().from];
+        const auto& primary = def.paths.front();
+        const auto& entry = def.ports[flipped ? primary.to : primary.from];
         const double range = std::min(limit, h.distance);
         // A floor projection loses an entire storey and shifts the cursor
         // sideways. Mate to the actual open socket before applying the grid.
         const std::optional<double> height =
-            raise ? std::optional<double>(raise + (bridge ? railRise : 0)) : std::nullopt;
+            raise ? std::optional<double>(raise + (bridge ? railRise : entry.pos.z)) : std::nullopt;
         const auto socket = graph.aimedPort(view.pos, dir, range, o.id, entry.type, height);
-        if (socket && socket->pos.z > .001) {
+        if (socket && (socket->pos.z > .001 || (flipped && !isIncline(o.key)))) {
             const auto& path = def.paths[tunnelHill(o.key) && socket->pos.z >= railRise - .001 ? 1 : 0];
-            o.pose = attach(*socket, def.ports[path.from]);
+            o.pose = attach(*socket, def.ports[flipped ? path.to : path.from]);
             ghost = propose(o, true);
             return;
         }
         if (!raise && !socket) {
             if (const auto seat = strutTop(range)) {
                 o.pose = onTrestle(*seat, o.key, spin - (o.id ? state.objects.at(o.id).pose.yaw : 0.));
+                if (flipped) {
+                    o.pose = attach({seat->pos, o.pose.yaw}, entry);
+                }
                 ghost = propose(o, true);
                 ghost.seated = true;
                 return;
@@ -593,7 +670,35 @@ void Sandbox::project() {
         target.x = std::round(target.x / 5) * 5;
         target.y = std::round(target.y / 5) * 5;
     }
+    if (!paste.empty()) {
+        std::optional<Pose> aligned;
+        if (aiming && !raise && !anchorPorts.empty()) {
+            const auto& root = (moveSource.empty() ? clipboard : moveSource).front().object;
+            double best = 1e6;
+            for (const auto& port : anchorPorts) {
+                auto socket = placementGraph().aimedPort(view.pos, dir, std::min(limit, h.distance), 0,
+                                                         port.type, std::nullopt);
+                if (!socket) {
+                    continue;
+                }
+                const auto anchor = attach(*socket, port);
+                const double turn = std::abs(std::remainder(anchor.yaw - root.pose.yaw - spin, 360.));
+                if (turn < best) {
+                    best = turn;
+                    aligned = anchor;
+                }
+            }
+        }
+        projectPaste(target + nudge + Vec3{0, 0, raise}, aligned);
+        return;
+    }
     o.pose = {target + nudge + Vec3{0, 0, raise + (bridge ? railRise : 0)}, spin};
+    if (flipped) {
+        // Even away from a socket, keep the chosen end under the cursor.
+        const auto& def = rails().at(o.key);
+        const auto& entry = def.ports[def.paths.front().to];
+        o.pose = attach({o.pose.pos + Vec3{0, 0, entry.pos.z}, spin}, entry);
+    }
     if (o.key == "tower") {
         // Aim with the centre of the arch. The model origin remains at the
         // end of its footprint so saved poses and upper sockets stay fixed.
@@ -616,9 +721,11 @@ void Sandbox::project() {
         return;
     }
     if (aiming && o.strut() && !raise) {
-        if (auto anchor = strutTarget(o.id)) {
+        std::optional<Pose> joint;
+        if (auto anchor = strutTarget(o.id, joint)) {
             o.pose = *anchor;
             ghost = propose(o, true);
+            ghost.joint = joint;
             ghost.seated = true;
             return;
         }
@@ -662,6 +769,7 @@ bool Sandbox::retrieve(const std::string& key, Id moving) {
     panel = Panel::None;
     watch = 0;
     clearHand();
+    clearMarks();
     ghost.object = o;
     spin = o.vehicle() ? (o.at.facing < 0 ? 180 : 0) : o.pose.yaw;
     ghost.object.stored = false;
@@ -696,6 +804,7 @@ bool Sandbox::commit(Proposal placement) {
     if (old && !old->rail() && !old->vehicle()) {
         settleAbove(*old);
     }
+    clearMarks();
     selected = o.id;
     if (o.rail()) {
         lastTrack = o.id;
@@ -731,7 +840,7 @@ bool Sandbox::place() {
         return false;
     }
     project();
-    return commit(ghost);
+    return paste.empty() ? commit(ghost) : commitPaste();
 }
 bool Sandbox::linked(Id track, int port) const {
     return std::any_of(graph.links().begin(), graph.links().end(), [&](const Link& l) {
@@ -750,6 +859,10 @@ void Sandbox::selectPath(const Object& track, int index) {
 }
 
 bool Sandbox::extend(bool flip) {
+    if (!paste.empty()) {
+        notice("Place or cancel the selection first");
+        return false;
+    }
     const Object* picked = state.get(selected);
     if (picked && picked->strut() && isBridge(ghost.object.key) && !ghost.object.id) {
         Object span = ghost.object;
@@ -788,8 +901,10 @@ bool Sandbox::extend(bool flip) {
     const auto& def = rails().at(o.key);
     const bool upper = tunnelHill(o.key) && base->pose.world(out.pos).z >= railRise - .001;
     const auto& incoming = def.paths.at(upper ? 1 : 0);
-    const int entry =
-        (flip || (railFamily(o.key) == "incline.mountain" && out.type == "summit")) ? incoming.to : incoming.from;
+    // Repeating a descent or turn should keep going in the same direction.
+    const bool reversed = !holding() && canFlipTrack(o.key) && exit == path.from;
+    const bool summit = railFamily(o.key) == "incline.mountain" && out.type == "summit";
+    const int entry = (flip || flipped || reversed || summit) ? incoming.to : incoming.from;
     if (entry < 0) {
         return false;
     }

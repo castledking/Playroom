@@ -1,4 +1,4 @@
-PLAYROOM  /  Desktop preview
+PLAYROOM 0.2.0  /  Desktop Preview 2
 
 Extract the whole ZIP. Open PlayroomPreview on Windows or PlayroomPreview.app on Mac.
 This playtest uses the shared Playroom sandbox and a lightweight OpenGL renderer.
@@ -8,6 +8,13 @@ with OpenGL 3.3 support (4.1 on Mac) and a mouse and keyboard are recommended.
 Select Play Grand Tour to start the trains, or open a new room to build.
 Use WASD to walk, the mouse to look, H for controls, Esc for the menu
 and F11 for fullscreen. F5 saves your layout and F9 opens the selected slot.
+
+Ctrl+click to select individual pieces, or Ctrl+Shift+click an end track to
+select the connected line with its supports and trains. Press E to move it,
+Q or R to rotate, then click to place. Esc cancels and Ctrl+Z undoes the move.
+Press X with an incline in hand to descend. F repeats the descent.
+Press B for the build camera. Use Space to rise and C to descend.
+
 Layout files are separate from the Unreal edition. They live in
 %APPDATA%\Playroom\PlayroomPreview on Windows and
 ~/Library/Application Support/Playroom/PlayroomPreview on Mac.

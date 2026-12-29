@@ -499,6 +499,24 @@ void Graph::build(const std::vector<Piece>& pieces) {
     }
 }
 
+std::set<Id> Graph::connected(std::vector<Id> seeds) const {
+    std::set<Id> result;
+    while (!seeds.empty()) {
+        const Id id = seeds.back();
+        seeds.pop_back();
+        const auto node = nodes.find(id);
+        if (node == nodes.end() || !result.insert(id).second) {
+            continue;
+        }
+        for (const auto& socket : node->second.sockets) {
+            if (socket.neighbor) {
+                seeds.push_back(socket.neighbor);
+            }
+        }
+    }
+    return result;
+}
+
 Snap Graph::inspect(const Piece& part, const RailDef& def) const {
     Snap result{part.pose};
     if (part.pose.pos.z < -seam || (part.key == "tower" && part.pose.pos.z > seam)) {

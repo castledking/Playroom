@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace play {
 // The smallest straight is one module. A right-angle bend advances one
@@ -42,6 +43,10 @@ inline bool hasRaisedVariant(const std::string& key) {
 inline bool isIncline(const std::string& key) {
     return key == "incline" || key == "incline.left" || key == "incline.right" || key == "incline.mountain" ||
            key == "legacy.incline.left" || key == "legacy.incline.right" || key == "legacy.incline.mountain";
+}
+
+inline bool canFlipTrack(const std::string& key) {
+    return key == "curve" || key == "legacy.curve" || (isIncline(key) && railFamily(key) != "incline.mountain");
 }
 
 // Ports are at track bed height, facing out of the piece. Ramps ease to a
@@ -119,6 +124,8 @@ class Graph {
   public:
     void build(const std::vector<Piece>& pieces);
     const std::vector<Link>& links() const { return edges; }
+    // All physically joined pieces, regardless of the current switch settings.
+    std::set<Id> connected(std::vector<Id> seeds) const;
     // Ignores the candidate's old position. Radius zero validates an exact pose.
     Snap snap(const Piece& candidate, double radius = 12) const;
     // Select on the view ray before projecting a held track onto the floor.
