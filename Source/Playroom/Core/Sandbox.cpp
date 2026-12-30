@@ -8,14 +8,21 @@ void vehiclePose(Object& o, double& pitch, const Graph& graph) {
     pitch = deg(std::asin(std::clamp(s.tangent.z, -1., 1.)));
 }
 
-constexpr double gravity = 980.665; // cm/s²
+constexpr double gravity = 180.; // effective cm/s² through the toy drivetrain
 
 void accelerate(Object& motor, double slope, double seconds) {
     const double grade = motor.speed < 0 ? -slope : slope;
-    if (grade < 0 || (grade > 0 && motor.speedBias > 0)) {
-        // Freewheel down the grade and spend that momentum on the next climb.
-        const double bias = motor.speedBias - gravity * grade * seconds;
-        motor.setSpeedBias(grade > 0 ? std::max(0., bias) : bias);
+    if (grade < 0) {
+        // Let even the slowest motor freewheel. Resistance builds with
+        // actual speed so long descents ease toward the same top speed.
+        constexpr double terminalSpeed = 110.; // cm/s
+        const double ratio = motor.travelSpeed() / terminalSpeed;
+        motor.setSpeedBias(motor.speedBias - gravity * grade * (1. - ratio * ratio) * seconds);
+        return;
+    }
+    if (grade > 0 && motor.speedBias > 0) {
+        // Spend downhill momentum on the next climb before the motor takes over.
+        motor.setSpeedBias(std::max(0., motor.speedBias - gravity * grade * seconds));
         return;
     }
     constexpr double recovery = 1.35; // seconds
@@ -42,8 +49,8 @@ double turnLean(Vec3 from, Vec3 to, double speed, double seconds) {
     }
     const double lateral = speed * (from.x * to.y - from.y * to.x) / seconds;
     // The sprung body leans outward, opposite the acceleration into the bend.
-    const double angle = -deg(std::atan(lateral / 420.));
-    return t * t * (3. - 2. * t) * std::clamp(angle, -7., 7.);
+    const double angle = -deg(std::atan(lateral / 840.));
+    return t * t * (3. - 2. * t) * std::clamp(angle, -3.5, 3.5);
 }
 } // namespace
 

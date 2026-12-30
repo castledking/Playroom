@@ -66,6 +66,43 @@ Layout parallelLines() {
     return layout;
 }
 
+void longDescent() {
+    Layout layout;
+    layout.objects.emplace(1, Object{1, "long", {{140, 300, 0}, 0}});
+    for (int i = 0; i < 8; ++i) {
+        const Pose base{{180 + i * longRun, 300, i * railRise}, 0};
+        layout.objects.emplace(i + 2, Object{i + 2, "incline", base});
+    }
+    Object engine{10, "engine"};
+    engine.at = {9, 0, rails().at("incline").paths.front().length, -1};
+    layout.objects.emplace(engine.id, engine);
+    // Eight drops should approach a similar top speed across both
+    // throttle settings and frame rates.
+    double reference = 0;
+    for (double throttle : {2., 27.}) {
+        layout.objects.at(10).speed = throttle;
+        for (int fps : {30, 120}) {
+            Sandbox game;
+            seed(game, layout);
+            EXPECT(game.operate(10));
+            const auto& motor = object(game, 10);
+            double peak = 0;
+            for (int i = 0; motor.at.id != 1; ++i) {
+                EXPECT(i < fps * 12 && motor.running);
+                game.tick(1. / fps);
+                peak = std::max(peak, motor.travelSpeed());
+            }
+            EXPECT(motor.running && motor.travelSpeed() > throttle);
+            EXPECT(peak > 90 && peak < 112);
+            if (reference == 0) {
+                reference = peak;
+            } else {
+                EXPECT(close(peak, reference, 2));
+            }
+        }
+    }
+}
+
 void multipleTrains() {
     Sandbox game;
     seed(game, parallelLines());
@@ -345,15 +382,14 @@ void downhillGravity() {
         EXPECT(game.operate(3));
         const auto& motor = object(game, 3);
         for (int i = 0; motor.at.id == 2; ++i) {
-            EXPECT(i < 120 && motor.running);
+            EXPECT(i < 180 && motor.running);
             run(game, 1);
         }
-        // The drop contributes 2gh to v² even on the slowest setting.
-        // Allow for numerical integration and part of a frame of coasting.
-        const double expected = std::sqrt(throttle * throttle + 2 * 980.665 * railRise);
+        // Even at minimum throttle, a single drop should give a clear
+        // boost while staying well below the speed of a long descent.
         const double exitSpeed = std::abs(motor.travelSpeed());
         EXPECT(motor.at.id == 1 && motor.travelSpeed() * throttle > 0);
-        EXPECT(close(exitSpeed, expected, expected * .08));
+        EXPECT(exitSpeed > 55 && exitSpeed < 70);
         run(game, 6);
         EXPECT(std::abs(motor.travelSpeed()) < exitSpeed);
         EXPECT(std::abs(motor.travelSpeed()) > std::abs(throttle));
@@ -388,12 +424,12 @@ void descendingIntoSwitch() {
         EXPECT(game.couple(6) && game.operate(5));
         double peak = 0;
         for (int i = 0; object(game, 5).running; ++i) {
-            EXPECT(i < 60);
+            EXPECT(i < 300);
             game.tick(1. / 30.);
             peak = std::max(peak, std::abs(object(game, 5).travelSpeed()));
             expectGap(game, 5, 6);
         }
-        EXPECT(peak > 120 && object(game, lead).at.id == 4);
+        EXPECT(peak > 45 && peak < 65 && object(game, lead).at.id == 4);
         EXPECT(object(game, tail).at.id == 2 && object(game, tail).at.path == 1);
         const double gap = (position(game, 7) - position(game, lead)).length();
         EXPECT(gap >= 14.5 && gap < 15.25);
@@ -422,7 +458,7 @@ double curveLean(int direction, double speed) {
         const double roll = vehiclePart(frame, 5).roll;
         const double coach = vehiclePart(frame, 6).roll;
         EXPECT(close(frame.camera.roll, roll * .5));
-        EXPECT(std::abs(roll) <= 7.001 && std::abs(coach) <= 7.001);
+        EXPECT(std::abs(roll) <= 3.501 && std::abs(coach) <= 3.501);
         if (speed <= 27) {
             EXPECT(close(roll, 0) && close(coach, 0));
         }
@@ -445,7 +481,7 @@ double curveLean(int direction, double speed) {
             run(game, 1);
             reversePeak = std::max(reversePeak, outward * vehiclePart(game.frame(1), 5).roll);
         }
-        EXPECT(reversePeak > 5 && reversePeak <= 7.001);
+        EXPECT(reversePeak > 2.5 && reversePeak <= 3.501);
         expectGap(game, 5, 6);
     }
     return peak;
@@ -454,9 +490,9 @@ double curveLean(int direction, double speed) {
 void speedDependentLean() {
     curveLean(-1, 17);
     curveLean(1, 27);
-    EXPECT(curveLean(-1, 47) > 5);
+    EXPECT(curveLean(-1, 47) > 2.5);
     const double moderate = curveLean(1, 40);
-    EXPECT(moderate > 3 && moderate < curveLean(1, 47));
+    EXPECT(moderate > 1.5 && moderate < 2.5 && moderate < curveLean(1, 47));
 }
 
 constexpr Id towerId = 8;
@@ -772,6 +808,7 @@ void bufferClearance() {
 
 int main() {
     multipleTrains();
+    longDescent();
     detachmentAndStorage();
     switches();
     reversingAcrossPoints();
