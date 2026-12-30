@@ -34,17 +34,19 @@ Pose onTrestle(Pose seat, const std::string& key, double rotation) {
     return seat;
 }
 
-Vec3 inverseRotate(Vec3 p, const Shape& s) {
-    p = p.rotated(-s.yaw);
-    if (s.pitch) {
-        const double c = std::cos(rad(s.pitch)), t = std::sin(rad(s.pitch));
+Vec3 untilt(Vec3 p, double pitch, double roll) {
+    if (pitch) {
+        const double c = std::cos(rad(pitch)), t = std::sin(rad(pitch));
         p = {p.x * c + p.z * t, p.y, p.z * c - p.x * t};
     }
-    if (s.roll) {
-        const double c = std::cos(rad(s.roll)), t = std::sin(rad(s.roll));
+    if (roll) {
+        const double c = std::cos(rad(roll)), t = std::sin(rad(roll));
         p = {p.x, p.y * c - p.z * t, p.z * c + p.y * t};
     }
     return p;
+}
+Vec3 inverseRotate(Vec3 p, const Shape& s) {
+    return untilt(p.rotated(-s.yaw), s.pitch, s.roll);
 }
 bool rayBox(Vec3 p, Vec3 d, Vec3 size, double& t) {
     double nearT = 0, farT = t;
@@ -189,17 +191,22 @@ bool overlapsSolid(Pose a, const Shapes& first, Pose b, const Shapes& second) {
 
 Hit Sandbox::trace(Vec3 start, Vec3 direction, Id skip, bool surface, bool ignoreStruts) const {
     Hit best;
-    auto test = [&](Id id, Pose pose, const Shapes& body, const Bounds* limit = nullptr) {
-        const Vec3 p = pose.local(start), d = direction.rotated(-pose.yaw);
+    auto test = [&](Id id, Pose pose, const Shapes& body, const Bounds* limit = nullptr,
+                    double pitch = 0, double roll = 0) {
+        const Vec3 p = untilt(pose.local(start), pitch, 0);
+        const Vec3 d = untilt(direction.rotated(-pose.yaw), pitch, 0);
         double dist = best.distance;
-        if (limit && !rayBox(p - limit->center, d, limit->size, dist)) {
+        if (limit && !roll && !rayBox(p - limit->center, d, limit->size, dist)) {
             return;
         }
+        const Vec3 tiltedP = untilt(p, 0, roll);
+        const Vec3 tiltedD = untilt(d, 0, roll);
         for (const auto& s : body) {
             if (!s.solid && !s.traceOnly && (id == 0 || surface)) {
                 continue;
             }
-            if (rayBox(inverseRotate(p - s.center, s), inverseRotate(d, s), s.size, best.distance)) {
+            if (rayBox(inverseRotate((s.chassis ? p : tiltedP) - s.center, s),
+                       inverseRotate(s.chassis ? d : tiltedD, s), s.size, best.distance)) {
                 best.id = id;
                 best.pos = start + direction * best.distance;
                 best.top = pose.pos.z + s.center.z + s.size.z * .5;
@@ -213,7 +220,8 @@ Hit Sandbox::trace(Vec3 start, Vec3 direction, Id skip, bool surface, bool ignor
         if (o.stored || id == skip || lifted(id) || (surface && (o.rail() || o.vehicle())) || (ignoreStruts && o.strut())) {
             continue;
         }
-        test(id, part(o).pose, shapes(o), &bounds.at(o.key));
+        const auto model = part(o);
+        test(id, model.pose, *model.shapes, &bounds.at(o.key), model.pitch, model.roll);
     }
     return best;
 }
@@ -427,8 +435,7 @@ Proposal Sandbox::propose(Object o, bool exact) const {
             if (other.stored || id == o.id || !other.vehicle()) {
                 continue;
             }
-            const Vec3 pos = graph.sample(other.at).pos;
-            if (sameTrainLevel(pos, s.pos) && (pos - s.pos).length() < 14.5) {
+            if (trainConflict(graph.sample(other.at), s)) {
                 p.reason = "Leave space for the train";
                 return p;
             }
@@ -779,9 +786,107 @@ bool Sandbox::retrieve(const std::string& key, Id moving) {
     spin = o.vehicle() ? (o.at.facing < 0 ? 180 : 0) : o.pose.yaw;
     ghost.object.stored = false;
     ghost.object.running = false;
+    ghost.object.speedBias = ghost.object.roll = 0;
     toastTime = 0;
     project();
     return true;
+}
+
+// Bundled stations occur in existing saves with live cursors on all three
+// routes. Release their lower beds as ordinary editable pieces without
+// disturbing the trains or the external joints. One undo restores the bundle.
+bool Sandbox::releasePlatforms(Id id, bool fitAll) {
+    Object* station = active(id);
+    if (!station || !grandStation(station->key) || holding()) {
+        return false;
+    }
+    const bool bundled = station->key == "grand.station";
+    const auto& platforms = rails().at("grand.station").ports;
+    std::vector<Object> tracks;
+    auto add = [&](Vec3 offset) {
+        tracks.push_back(
+            {state.next + int(tracks.size()), "long", {station->pose.world(offset), station->pose.yaw}});
+    };
+    if (bundled) {
+        add(platforms[0].pos);
+        add(platforms[2].pos);
+    }
+    if (fitAll) {
+        for (double y : {-halfRun, 0., halfRun}) {
+            if (bundled && y != 0) {
+                continue;
+            }
+            // Preserve any existing hand-laid track (including short sections).
+            if (graph.nearest(station->pose.world({longRun / 2, y, 0}), .001)) {
+                continue;
+            }
+            add({0, y, 0});
+            const auto candidate = propose(tracks.back(), true);
+            if (!candidate.valid) {
+                notice("Clear the space underneath the station first");
+                return false;
+            }
+        }
+    }
+    if (tracks.empty() || tracks.back().id > 8192) {
+        notice(tracks.empty() ? "No empty platform bays" : "Layout is full");
+        return false;
+    }
+    checkpoint();
+    if (bundled) {
+        station->key = "grand.hall";
+        for (auto& [other, car] : state.objects) {
+            if (!car.stored && car.vehicle() && car.at.id == id) {
+                if (car.at.path < 2) {
+                    car.at.id = tracks[car.at.path].id;
+                }
+                car.at.path = 0;
+            }
+        }
+    }
+    for (auto& track : tracks) {
+        state.objects.emplace(track.id, track);
+        ++state.next;
+    }
+    selected = lastTrack = id;
+    buildPath = 0;
+    rebuild();
+    notice("Lower tracks are separate     /     Select a rail to move or store it");
+    return true;
+}
+
+bool Sandbox::swapTurnout(Id id) {
+    const Object* old = state.get(id);
+    if (!old || holding() || occupied(id)) {
+        notice("Clear the track before swapping");
+        return false;
+    }
+    const auto profile = railProfile(old->key);
+    Proposal best;
+    if (isBridge(old->key)) {
+        // The through line fits in either direction. Prefer the orientation
+        // and hand which connect the extra socket to an existing open branch.
+        for (bool reversed : {false, true}) {
+            Pose pose = old->pose;
+            if (reversed) {
+                pose = {pose.world({longRun, 0}), pose.yaw + 180};
+            }
+            for (const char* hand : {"left", "right"}) {
+                const auto attempt = propose({id, hand, pose}, true);
+                if (attempt.valid && (!best.valid || attempt.connections > best.connections)) {
+                    best = attempt;
+                }
+            }
+        }
+    } else if (railFamily(old->key) == old->key && (profile == "left" || profile == "right")) {
+        const auto key = grayTrack(old->key) ? "gray.fork.y" : "fork.y";
+        best = propose({id, key, old->pose, int(profile == "right")}, true);
+    }
+    if (!best.valid) {
+        notice("No room for the switch");
+        return false;
+    }
+    return commit(best);
 }
 
 bool Sandbox::commit(Proposal placement) {
@@ -858,11 +963,14 @@ void Sandbox::selectPath(const Object& track, int index) {
     buildPath = index;
     const bool across = (index == 0) != (railProfile(track.key) == "crossing");
     static const char* platforms[] = {"Platform 1", "Platform 2", "Upper track"};
-    const std::string label = track.key == "tower"    ? (index == 0 ? "Upper across arch" : "Upper along arch")
-                              : tunnelHill(track.key) ? (index == 0 ? "Lower track" : "Upper track")
+    static const char* junction[] = {"Left curve", "Right curve", "Across junction"};
+    const std::string label = isTee(track.key)            ? junction[index]
+                              : track.key == "grand.hall" ? "Upper track"
+                              : track.key == "tower"      ? (index == 0 ? "Upper across arch" : "Upper along arch")
+                              : tunnelHill(track.key)     ? (index == 0 ? "Lower track" : "Upper track")
                               : track.key == "grand.station" ? platforms[index]
-                              : track.key == "city" ? (index == 0 ? "Through arch" : "Across plaza")
-                                                      : (across ? "Across" : "Along");
+                              : track.key == "city"          ? (index == 0 ? "Through arch" : "Across plaza")
+                                                             : (across ? "Across" : "Along");
     notice(label + "     /     F  extend     RMB  choose track");
 }
 

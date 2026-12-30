@@ -11,6 +11,10 @@ namespace play {
 // long straight on both axes. Dimensions are in Playroom centimetres.
 inline constexpr double halfRun = 10., shortRun = 2 * halfRun, longRun = 2 * shortRun;
 inline constexpr double curveRadius = longRun, curveDegrees = 45.;
+// Parallel forks align with both Grand Central platforms. Concentric bends
+// preserve that separation all the way around a corner.
+inline constexpr double laneSpacing = 2 * halfRun;
+inline constexpr double outerRadius = curveRadius + laneSpacing, tightRadius = shortRun;
 inline constexpr double railWidth = 8., railRise = 12., railGauge = 4.8, railTop = 1.5, bedTop = .7;
 inline constexpr double railHeadWidth = .65, railHeadHeight = railTop - bedTop;
 std::string legacyKey(const std::string& key);
@@ -18,8 +22,15 @@ std::string railFamily(const std::string& key);
 // Gray moulds use standard ports and routes, with their own catalogue and save keys.
 std::string railProfile(const std::string& key);
 inline constexpr double cityCrossingX = halfRun;
+inline bool grandStation(const std::string& key) {
+    return key == "grand.station" || key == "grand.hall";
+}
 inline bool cityLandmark(const std::string& key) {
-    return key == "city" || key == "grand.station";
+    return key == "city" || grandStation(key);
+}
+inline bool builtInVehicle(const std::string& key) {
+    return key == "engine" || key == "car" || key == "express" || key == "coach" || key == "silver.engine" ||
+           key == "silver.coach";
 }
 inline bool grayTrack(const std::string& key) {
     return key == "city" || (key.starts_with("gray.") && railProfile(key) != key);
@@ -36,10 +47,10 @@ inline bool tunnelHill(const std::string& key) {
 inline bool selectablePaths(const std::string& key) {
     const auto profile = railProfile(key);
     return key == "tower" || profile == "crossing" || profile == "crossing.compact" || tunnelHill(key) ||
-           cityLandmark(key);
+           cityLandmark(key) || profile == "fork.t";
 }
 inline bool isSuspension(const std::string& key) {
-    return key == "bridge.red" || key == "bridge.blue";
+    return key == "bridge.red" || key == "bridge.blue" || key == "bridge.rainbow";
 }
 inline bool isBridge(const std::string& key) {
     return key == "bridge" || isSuspension(key);
@@ -48,9 +59,17 @@ inline std::array<double, 2> bridgeBearings(const std::string& key, double lengt
     const double inset = isSuspension(key) ? suspensionInset : 1.5;
     return {inset, length - inset};
 }
+inline bool plainCurve(const std::string& key) {
+    const auto profile = railProfile(key);
+    return profile == "curve" || profile == "curve.tight.90" || profile == "curve.90" ||
+           profile == "curve.long.45" || profile == "curve.long.90";
+}
+inline bool isTee(const std::string& key) {
+    return key == "fork.t" || key == "gray.fork.t";
+}
 inline bool hasRaisedVariant(const std::string& key) {
     const auto profile = railProfile(key);
-    return profile == "half" || profile == "short" || profile == "long" || profile == "curve";
+    return profile == "half" || profile == "short" || profile == "long" || plainCurve(profile);
 }
 inline bool isIncline(const std::string& key) {
     return key == "incline" || key == "incline.left" || key == "incline.right" || key == "incline.mountain" ||
@@ -58,7 +77,7 @@ inline bool isIncline(const std::string& key) {
 }
 
 inline bool canFlipTrack(const std::string& key) {
-    return railProfile(key) == "curve" || (isIncline(key) && railFamily(key) != "incline.mountain");
+    return plainCurve(key) || (isIncline(key) && railFamily(key) != "incline.mountain");
 }
 
 // Ports are at track bed height, facing out of the piece. Ramps ease to a
@@ -81,14 +100,15 @@ struct Path {
     Traffic traffic;
 
     Path(int start, int end, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Traffic allowed = Traffic::Both);
-    static Path turn(int from, int to, Vec3 start, double heading, double sweep, double rise = 0, double lead = 0);
+    static Path turn(int from, int to, Vec3 start, double heading, double sweep, double rise = 0, double lead = 0,
+                     double radius = curveRadius);
     Sample sample(double distance) const;
 
   private:
     friend bool registerRail(RailDef def);
     Path(int from, int to);
     // A zero sweep denotes a cubic (including custom Data Asset tracks).
-    double heading = 0, sweep = 0, rise = 0, lead = 0;
+    double heading = 0, sweep = 0, rise = 0, lead = 0, radius = curveRadius;
     Sample onTurn(double fraction) const;
     std::array<Vec3, 4> controls{};
     std::array<double, 65> arc{};
@@ -99,9 +119,12 @@ struct RailDef {
     std::string key;
     std::vector<Port> ports;
     std::vector<Path> paths;
-    int switchPort = -1; // select Piece::branch here, trailing entrances take their own path
+    int switchPort = -1; // primary facing entry, or -1 for fixed routes
     double bufferLength = 0;
 };
+// Return the selected path at a facing entry, or -1 for an unambiguous entrance.
+// A T has a separate point setting for each of its three approaches.
+int routeAt(const RailDef& def, int entry, int branch);
 const std::map<std::string, RailDef>& rails();
 // Register before creating sessions, on the game thread. Repeating the
 // identical definition is safe across PIE runs. Replacements are rejected so

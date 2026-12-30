@@ -27,6 +27,15 @@ const Object& object(const Sandbox& game, Id id) {
 Vec3 position(const Sandbox& game, Id id) {
     return game.network().sample(object(game, id).at).pos;
 }
+Part vehiclePart(const Frame& frame, Id id) {
+    for (const Part& p : frame.parts) {
+        if (p.id == id) {
+            return p;
+        }
+    }
+    EXPECT(false);
+    return {};
+}
 void expectGap(const Sandbox& game, Id head, Id tail) {
     Cursor behind = object(game, head).at;
     EXPECT(game.network().advance(behind, -16));
@@ -254,36 +263,125 @@ void elevatedRoute() {
     layout.objects.at(3) = Object{3, "bridge", {{280, 300, railRise}, 0}};
     layout.objects.at(4) = Object{4, "incline", {{360, 300, 0}, 180}};
     layout.objects.at(5) = Object{5, "long", {{360, 300, 0}, 0}};
+    for (int i = 6; i <= 9; ++i) {
+        layout.objects.emplace(i, Object{i, "long", {{360. + longRun * (i - 5), 300, 0}, 0}});
+    }
     layout.objects.at(10).at = {1, 0, 36, 1};
     layout.objects.at(12).at = {1, 0, 20, 1};
     Sandbox game;
     seed(game, layout);
     EXPECT(game.couple(12) && game.operate(10));
-    auto motorPart = [&] {
-        for (const Part& p : game.frame(16. / 9).parts) {
-            if (p.id == 10) {
-                return p;
-            }
+    // Compare motion at the same landmarks in either direction. On the
+    // way back the carriage leads, but both vehicles move the same distance.
+    auto reach = [&](double x) {
+        const double direction = object(game, 10).speed > 0 ? 1 : -1;
+        for (int i = 0; direction * (x - position(game, 10).x) > 0; ++i) {
+            EXPECT(i < 1200 && object(game, 10).running);
+            run(game, 1);
         }
-        EXPECT(false);
-        return Part{};
+        expectGap(game, 10, 12);
+        return vehiclePart(game.frame(16. / 9), 10);
     };
-    run(game, 54);
-    EXPECT(motorPart().pitch > 10 && close(motorPart().pose.pos.z, 7.5, .5));
-    expectGap(game, 10, 12);
-    run(game, 90);
-    EXPECT(close(motorPart().pitch, 0) && close(motorPart().pose.pos.z, railRise + 1.5));
-    expectGap(game, 10, 12);
-    run(game, 90);
-    EXPECT(motorPart().pitch < -10 && motorPart().pose.pos.x > 320);
-    expectGap(game, 10, 12);
-    run(game, 90);
-    EXPECT(close(motorPart().pitch, 0) && close(motorPart().pose.pos.z, 1.5));
-    expectGap(game, 10, 12);
+    auto speed = [&] {
+        // Arc distance avoids mistaking the shorter horizontal projection
+        // on a slope for a reduction in speed.
+        const Cursor before = object(game, 10).at;
+        run(game, 1);
+        const Cursor after = object(game, 10).at;
+        EXPECT(before.id == after.id);
+        return std::abs(after.distance - before.distance) * 60;
+    };
+    const double cruise = object(game, 10).speed;
+    EXPECT(close(speed(), cruise));
+    const Part climbing = reach(260);
+    EXPECT(climbing.pitch > 10 && close(climbing.pose.pos.z, railRise / 2 + railTop, .5));
+    EXPECT(speed() < cruise);
+    const Part bridge = reach(300);
+    EXPECT(close(bridge.pitch, 0) && close(bridge.pose.pos.z, railRise + railTop));
+    const Part descending = reach(345);
+    EXPECT(descending.pitch < -10 && speed() > cruise);
+    const Part flat = reach(380); // Both cars are now past the foot of the ramp.
+    EXPECT(close(flat.pitch, 0) && close(flat.pose.pos.z, railTop));
+    const double coast = speed();
+    EXPECT(coast > cruise);
+    EXPECT(object(game, 10).travelSpeed() > cruise);
+    // Saving on the run-out must not turn a temporary boost into a new
+    // permanent motor setting. A manual stop and reversal clear it too.
+    Sandbox resumed;
+    seed(resumed, game.layout());
+    EXPECT(close(object(resumed, 10).travelSpeed(), cruise));
+    reach(500);
+    EXPECT(std::abs(speed() - cruise) < (coast - cruise) * .25);
+    EXPECT(close(object(game, 10).speed, cruise));
     game.press("x");
-    run(game, 324);
-    EXPECT(close(position(game, 10).x, 236));
-    expectGap(game, 10, 12);
+    reach(340);
+    EXPECT(speed() < cruise);
+    reach(260);
+    EXPECT(speed() > cruise);
+    reach(236);
+    EXPECT(speed() > cruise && close(object(game, 10).speed, -cruise));
+    game.press("x");
+    EXPECT(close(object(game, 10).travelSpeed(), cruise));
+    reach(262);
+    EXPECT(object(game, 10).travelSpeed() < cruise);
+    game.press("t");
+    EXPECT(close(object(game, 10).travelSpeed(), 0));
+    game.press("t");
+    EXPECT(close(object(game, 10).travelSpeed(), cruise));
+}
+
+double curveLean(int direction, double speed) {
+    auto layout = junction(direction > 0 ? "right" : "left");
+    layout.objects.at(2).branch = 1;
+    layout.objects.at(5).speed = speed;
+    const Pose exit = layout.objects.at(4).pose;
+    layout.objects.emplace(7, Object{7, "long", {exit.world({longRun, 0}), exit.yaw}});
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(game.couple(6) && game.operate(5));
+    double previous = vehiclePart(game.frame(1), 5).roll;
+    EXPECT(close(previous, 0));
+    double peak = 0, coachPeak = 0, largestStep = 0;
+    for (int i = 0; object(game, 6).at.id != 7; ++i) {
+        EXPECT(i < 600 && object(game, 5).running);
+        run(game, 1);
+        const auto frame = game.frame(1);
+        const double roll = vehiclePart(frame, 5).roll;
+        const double coach = vehiclePart(frame, 6).roll;
+        EXPECT(std::abs(roll) <= 3 && std::abs(coach) <= 3);
+        if (speed <= 27) {
+            EXPECT(close(roll, 0) && close(coach, 0));
+        }
+        peak = std::max(peak, direction * roll);
+        coachPeak = std::max(coachPeak, direction * coach);
+        largestStep = std::max(largestStep, std::abs(roll - previous));
+        previous = roll;
+    }
+    if (speed > 27) {
+        EXPECT(peak > .1 && coachPeak > .1);
+        EXPECT(largestStep < peak * .75);
+        EXPECT(std::abs(previous) < .1 && std::abs(vehiclePart(game.frame(1), 6).roll) < .1);
+    }
+    expectGap(game, 5, 6);
+    if (speed == 47) {
+        game.press("x");
+        double reversePeak = 0;
+        for (int i = 0; object(game, 5).at.id != 1; ++i) {
+            EXPECT(i < 300 && object(game, 5).running);
+            run(game, 1);
+            reversePeak = std::max(reversePeak, direction * vehiclePart(game.frame(1), 5).roll);
+        }
+        EXPECT(reversePeak > .1 && reversePeak <= 3);
+        expectGap(game, 5, 6);
+    }
+    return peak;
+}
+
+void speedDependentLean() {
+    curveLean(-1, 17);
+    curveLean(1, 27);
+    curveLean(-1, 47);
+    EXPECT(curveLean(1, 37) < curveLean(1, 47));
 }
 
 constexpr Id towerId = 8;
@@ -522,6 +620,65 @@ void catalogueVehicles() {
     EXPECT(!withoutCollection.load(game.save()));
 }
 
+void silverTrain() {
+    // Existing passenger cars also fit the streamliner's magnetic couplers.
+    auto layout = parallelLines();
+    layout.objects.at(10).key = "silver.engine";
+    layout.objects.at(12).key = "silver.coach";
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(object(game, 10).motor() && object(game, 12).carriage());
+    EXPECT(game.operate(12) && game.couple(13) && game.operate(10));
+    run(game, 90);
+    expectGap(game, 10, 12);
+    expectGap(game, 12, 13);
+    const auto bytes = game.save();
+    Sandbox resumed;
+    EXPECT(resumed.load(bytes) && resumed.save() == bytes);
+    EXPECT(object(resumed, 10).key == "silver.engine" && object(resumed, 10).running);
+    EXPECT(object(resumed, 12).key == "silver.coach" && object(resumed, 12).parent == 10);
+    EXPECT(resumed.operate(10));
+    resumed.press("x");
+    resumed.press("t");
+    run(resumed, 90);
+    EXPECT(close(position(resumed, 10).x, 248));
+    expectGap(resumed, 10, 12);
+    expectGap(resumed, 12, 13);
+    EXPECT(resumed.operate(10) && resumed.operate(12));
+    EXPECT(!object(resumed, 12).parent && !object(resumed, 13).parent);
+}
+
+void rainbowPassage() {
+    Layout layout;
+    for (int i = 0; i < 3; ++i) {
+        layout.objects.emplace(i + 1, Object{i + 1, i == 1 ? "bridge.rainbow" : "long",
+                                             {{240. + 40 * i, 300, railRise}, 0}});
+    }
+    layout.objects.emplace(4, Object{4, "silver.engine"});
+    layout.objects.emplace(5, Object{5, "silver.coach"});
+    layout.objects.at(4).at = {1, 0, 22, 1};
+    layout.objects.at(5).at = {1, 0, 6, 1};
+    layout.objects.at(5).parent = 4;
+    Sandbox game;
+    seed(game, layout);
+    EXPECT(game.operate(4));
+    const auto revision = game.frame(1).revision;
+    bool both = false, coachOnly = false;
+    for (int i = 0; i < 204; ++i) {
+        const auto frame = game.frame(1);
+        const bool engine = object(game, 4).at.id == 2, coach = object(game, 5).at.id == 2;
+        const auto count = std::count_if(frame.parts.begin(), frame.parts.end(), [](const Part& part) {
+            return part.id == Part::lightOverlay && part.moving && part.shapes == &rainbowLights();
+        });
+        EXPECT(count == (engine || coach ? 1 : 0));
+        EXPECT(frame.revision == revision);
+        both |= engine && coach;
+        coachOnly |= !engine && coach;
+        run(game, 1);
+    }
+    EXPECT(both && coachOnly && object(game, 5).at.id == 3);
+}
+
 void bufferClearance() {
     Sandbox game;
     auto layout = parallelLines();
@@ -544,11 +701,14 @@ int main() {
     switches();
     reversingAcrossPoints();
     elevatedRoute();
+    speedDependentLean();
     clockTower();
     towerCrossing();
     hillCrossing();
     bufferClearance();
     catalogueVehicles();
+    silverTrain();
+    rainbowPassage();
     invalidSaves();
     std::cout << "Vehicle integration tests passed\n";
     return 0;

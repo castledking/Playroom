@@ -88,11 +88,19 @@ The placement magnet first measures how close each available socket is to the vi
 
 Each train holds a cursor with piece ID, path index, distance and facing. Each coupled carriage also has a preceding vehicle ID. Simulation steps last at most 1/60 second. The whole train advances together or stops at an open end. When reversing on a turnout, the adjacent vehicle occupying the points guides the following car. The player can change an unoccupied switch without predefining routes. Close vehicles on the same level use a conservative distance check. This is a buffer stop, with no impact force or derailment.
 
+The signed motor setting is the cruising speed. Each step averages the vertical component of the unit tangent under each vehicle, giving the motor car 1.5 times the mass of a coach. A damped speed adjustment follows this grade in the direction of travel. On the flat the adjustment decays with a 1.1 second time constant. Stops, reversals and loading a save clear the adjustment. All coupled vehicles advance by the same signed arc distance.
+
+Each car leans in proportion to lateral acceleration estimated from its change in heading over the committed step. The effect fades in between 27 and 47 cm/s, with a maximum of 3 degrees. The shared frame supplies body roll to both renderers and picking. Wheels, underframes and couplers keep the track pitch and yaw without leaning.
+
 An edit first creates a proposal. Cancellation retains the original object. Committing an edit updates the graph and the static scene revision. Moving trains, door and preview use separate instance groups. Undo and redo keep up to 64 full layout snapshots. A snapshot includes the train positions at that edit. Entering an object menu or moving an existing object suspends train motion.
 
 ### Track profile
 
-The socket plane is the bottom of the bed. All built-in track uses an 8 cm bed, 4.8 cm between rail centres and 1.5 cm from the socket plane to the running surface. Trains, previews and wheels use the same dimensions. The straight lengths are multiples of 10 cm. A 40 cm centreline radius makes every quarter turn interchangeable in plan with a long straight on each axis. Both turnout branches begin with 10 cm of straight track. On that shared section, placing a train follows the selected points.
+The socket plane is the bottom of the bed. All built-in track uses an 8 cm bed, 4.8 cm between rail centres and 1.5 cm from the socket plane to the running surface. Trains, previews and wheels use the same dimensions. The straight lengths are multiples of 10 cm. The standard 40 cm radius advances a long straight along each axis over a quarter turn. The standard turnout and Y both begin with a 10 cm straight lead. On that shared section, placing a train follows the selected points.
+
+`Path::turn` takes the centreline radius in centimetres. Socket positions and tangents come from the same arc as motion and rendering. Tight 20 cm, standard 40 cm and outer 60 cm bends preserve the 20 cm lateral spacing of the parallel fork. Existing 38 cm legacy definitions still use their saved cubic paths. These are modular Playroom dimensions.
+
+The three approach switches of `fork.t` use bits 0, 1 and 2 of the saved branch field. Bit 0 selects left or right from the stem. Bits 1 and 2 divert each side toward the stem when set. Each train chooses a path on entry and a coupled vehicle can retrace the path of the car ahead. Other switch records still accept only 0 or 1.
 
 Each built-in socket has a 2.12 × 1 cm rectangular tab and a matching through-cut on the opposite side. Their profiles are defined in the flat socket frame so that curves, slopes and straights can all mate. Each tab keeps its own piece’s colour. Both renderers and the catalogue use the same mesh. These details leave the graph, placement checks and save format unchanged.
 
@@ -105,6 +113,10 @@ The 10 cm half straight shares its length with the lead into a turnout branch. O
 Gray tracks copy the stock route definitions at registration. The independent `gray.*` keys preserve finish through saves, the catalogue and the storage library. `railProfile` selects the same geometry, camera angles and placement controls as the original profile. `railFamily` still distinguishes legacy radius variants for inventory and migration.
 
 The `city` crossing is offset 10 cm from the front socket. Its X route passes between the buildings and its Y route crosses the plaza. The `grand.station` landmark has two 40 cm ground lines on 20 cm centres and a perpendicular line 12 cm above them. All five paths are independent and bidirectional. Selecting a path changes which socket **F** builds from. Train routing still follows the entry socket. Both models reserve building clearance in the railway graph.
+
+Releasing the station platforms changes `grand.station` into `grand.hall` and two standard straights at local Y = ±10 cm. Fitting all three adds the centre line at Y = 0. This single undoable edit moves lower vehicle cursors to their new rails and maps upper route 2 to route 0 on the hall. The shared train clearance check uses lateral separation as well as distance, so adjacent trains can pass without disabling crossing protection.
+
+The Rainbow Bridge has a static deck and a single moving light overlay per occupied bridge. Its Unreal point light is pooled. A passing coach keeps the lamps lit after the locomotive leaves. Integral bridge bearings that would intrude into a lower rail are hidden when the layout changes.
 
 The tower stands at Z = 0. Its arch is centred at local (10, 0, 0) and contributes no track. With the magnet on, the centre follows the closest floor spline and the walls align with its tangent. The graph checks the walls and overhead clearance separately, so the floor line can pass through at any point along a piece. The two paths belong to the upper crossing.
 

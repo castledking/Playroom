@@ -13,8 +13,8 @@ play::Vec3 Point(const FVector& V)
 bool UPlayroomItem::Install(play::Room& Room) const
 {
     const std::string Id = TCHAR_TO_UTF8(*Key);
-    if (Id.empty() || Id.size() > 128 || Id == "engine" || Id == "car" || Id == "support" || Id == "strut" ||
-        Id == "express" || Id == "coach" || Id.starts_with("bin."))
+    if (Id.empty() || Id.size() > 128 || play::builtInVehicle(Id) || Id == "support" || Id == "strut" ||
+        Id.starts_with("bin."))
     {
         return false;
     }

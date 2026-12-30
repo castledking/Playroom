@@ -3,6 +3,7 @@
 
 namespace play {
 struct Part {
+    static constexpr Id lightOverlay = -4; // unshadowed bulbs on an active toy, separate from its static shell
     Id id = 0; // 0=shell, -1=door, -2=preview, -3=selection or snap guide
     Pose pose;
     const Shapes* shapes = nullptr;
@@ -12,6 +13,7 @@ struct Part {
     const RailDef* rail = nullptr;
     int branch = 0;
     std::string model{}; // optional authored mesh with the same origin and scale
+    double roll = 0; // degrees of body lean, positive into a right bend
 };
 struct Camera {
     Vec3 pos;

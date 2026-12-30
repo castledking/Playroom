@@ -224,11 +224,13 @@ void appendLamp(Primitives& group, Batch& shades, Pose desk) {
     }
 }
 
-void appendShapes(Primitives& group, const Part& part, const Basis& parent, bool hasSurface) {
+void appendShapes(Primitives& group, const Part& part, const Basis& base, bool hasSurface) {
+    const Basis body = part.roll ? orientation(part.pose.yaw, part.pitch, part.roll) : base;
     for (const auto& s : *part.shapes) {
         if ((hasSurface && s.trackProxy) || (s.lampProxy && part.model == "desk")) {
             continue;
         }
+        const Basis& parent = s.chassis ? base : body;
         const Vec3 pos = part.pose.pos + parent.apply(s.center);
         const Basis basis = orientation(s.yaw, s.pitch, s.roll);
         float material = 0;
@@ -241,7 +243,8 @@ void appendShapes(Primitives& group, const Part& part, const Basis& parent, bool
         if (part.id == 0 && (s.traceOnly || pos.z > 200 || s.size.z > 107)) {
             material = -1; // roof and partitions
         }
-        if (part.id == -3 || s.color == 0xc9edf1 || s.color == 0xffdd92 || s.color == 0xfff1cd) {
+        if (part.id == -3 || part.id == Part::lightOverlay || s.color == 0xc9edf1 || s.color == 0xffdd92 ||
+            s.color == 0xfff1cd) {
             material = -2; // light sources and snap markers do not cast shadows
         }
         group[int(s.form)].items.push_back({pos, parent.apply(basis.x) * (s.size.x * .5),

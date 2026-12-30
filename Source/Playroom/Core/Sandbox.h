@@ -12,6 +12,19 @@ inline bool sameTrainLevel(Vec3 a, Vec3 b) {
     return std::abs(a.z - b.z) < 9.;
 }
 
+// A circular buffer alone would stop two trains running side by side in
+// Grand Central. Keep that buffer at crossings and along the same line.
+inline bool trainConflict(Sample a, Sample b, double clearance = 14.5) {
+    const auto delta = b.pos - a.pos;
+    if (!sameTrainLevel(a.pos, b.pos) || delta.length() >= clearance) {
+        return false;
+    }
+    const auto lateral = [](Vec3 v) { return Vec3{-v.y, v.x, 0}.unit(); };
+    const auto n = lateral(a.tangent), m = lateral(b.tangent);
+    const double overlap = railWidth + clearance * .5 * std::abs(n.x * m.y - n.y * m.x);
+    return std::abs(delta.dot(n)) < overlap && std::abs(delta.dot(m)) < overlap;
+}
+
 struct Object {
     Id id = 0;
     std::string key;
@@ -20,9 +33,19 @@ struct Object {
     bool stored = false;
     Cursor at{};
     Id parent = 0; // coupled to the preceding vehicle
-    double speed = 27;
+    double speed = 27; // signed motor setting in cm/s
     bool running = false;
     VehicleRole role = VehicleRole::None; // Resolved from the catalogue at creation and load.
+    // Transient motion. Saves keep the throttle and cursor, not the last hill or bend.
+    double speedBias = 0; // change in speed magnitude, shared through the engine
+    double roll = 0;      // each car's sprung body leans independently
+    void setSpeedBias(double bias) {
+        // Motor torque keeps a slow train climbing. A long drop has a terminal speed.
+        speedBias = std::clamp(bias, -.45 * std::abs(speed), .60 * std::abs(speed));
+    }
+    double travelSpeed() const {
+        return running ? std::copysign(std::abs(speed) + speedBias, speed) : 0.;
+    }
     bool motor() const { return role == VehicleRole::Engine; }
     bool carriage() const { return role == VehicleRole::Carriage; }
     bool vehicle() const { return role != VehicleRole::None; }
@@ -104,6 +127,9 @@ class Sandbox {
     bool extend(bool flip = false);
     bool store(Id id);
     bool operate(Id id);
+    bool togglePoints(Id id, int entry);
+    bool releasePlatforms(Id id, bool fitAll);
+    bool swapTurnout(Id id);
     bool couple(Id id);
     void undo(bool redo = false);
     Hit focus() const;
@@ -123,10 +149,11 @@ class Sandbox {
     };
     Room room;
     std::map<std::string, Item> catalogue;
-    std::map<std::string, Shapes> branches;
+    std::map<std::string, std::vector<Shapes>> branches;
     std::map<std::string, Shapes> guarded;
     std::map<std::string, std::array<Shapes, 4>> bridgeModels;
     std::vector<Pose> struts;
+    std::map<Id, unsigned> obstructedPiers;
     std::map<std::string, Bounds> bounds;
     Layout state;
     Graph graph;

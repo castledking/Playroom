@@ -97,6 +97,7 @@ void Sandbox::drawGuides(Frame& out) const {
         const Object& o = state.objects.at(id);
         const auto model = part(o);
         out.parts.push_back({-3, model.pose, &outlines.at(o.key), model.pitch, true, true});
+        out.parts.back().roll = model.roll;
     }
 }
 
@@ -231,6 +232,9 @@ std::vector<Proposal> Sandbox::snapshot(const std::set<Id>& ids, Id first, bool 
             o.pose = model.pose;
             entry.pitch = model.pitch;
             o.running = move && o.running;
+            if (!move) {
+                o.speedBias = o.roll = 0;
+            }
             // Only keep couplings that still lead to a copied locomotive.
             for (Id parent = o.parent; parent; parent = state.get(parent)->parent) {
                 if (!ids.contains(parent)) {

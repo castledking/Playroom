@@ -15,13 +15,13 @@ View viewFor(const std::string& key) {
     if (cityLandmark(key)) {
         return {152, 17};
     }
-    if (key == "left" || key == "right") {
+    if (key == "left" || key == "right" || key.starts_with("fork.") || key.starts_with("parallel.")) {
         return {180, 66};
     }
     if (key == "incline.left" || key == "incline.right") {
         return {180, 38};
     }
-    if (key == "curve" || key == "crossing" || key == "crossing.compact") {
+    if (plainCurve(key) || key == "crossing" || key == "crossing.compact") {
         return {161, 58};
     }
     if (key == "long" || key == "short" || key == "half" || key == "stop") {
@@ -39,7 +39,7 @@ View viewFor(const std::string& key) {
     if (key == "strut" || key == "support" || tunnelHill(key) || key == "tv" || key == "futon" || key == "crate") {
         return {153, 24};
     }
-    if (key == "engine" || key == "car" || key == "express" || key == "coach") {
+    if (builtInVehicle(key)) {
         return {-59, 19};
     }
     if (key == "bear") {
@@ -256,6 +256,9 @@ ItemIcon renderItemIcon(const std::string& key, const Shapes& shapes, int size) 
     };
     if (isBridge(key)) {
         append(trackShapes(key, 0, true));
+        if (key == "bridge.rainbow") {
+            append(rainbowLights());
+        }
     } else {
         append(shapes);
     }

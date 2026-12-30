@@ -23,6 +23,12 @@ bool matches(const std::string& text, const std::string& query) {
 // The hit may be the roof or a platform rather than the track surface.
 int routeAt(const Object& piece, Vec3 hit) {
     const auto local = piece.pose.local(hit);
+    if (piece.key == "grand.hall") {
+        return 0;
+    }
+    if (isTee(piece.key)) {
+        return local.x > tightRadius * .75 ? 2 : int(local.y > 0);
+    }
     if (piece.key == "grand.station") {
         return local.z >= railRise - 1.1 ? 2 : (local.y > 0 ? 1 : 0);
     }
@@ -44,6 +50,12 @@ std::string actionName(const Object& o) {
     }
     if (o.carriage()) {
         return o.parent ? "Uncouple" : "Couple";
+    }
+    if (isTee(o.key)) {
+        return o.branch & 1 ? "Stem to left" : "Stem to right";
+    }
+    if (railProfile(o.key) == "fork.y") {
+        return o.branch ? "Set left" : "Set right";
     }
     if (o.rail() && rails().at(o.key).switchPort >= 0) {
         return o.branch ? "Set straight" : "Set branch";
@@ -99,8 +111,15 @@ void Sandbox::refreshOptions() {
         }
         std::stable_sort(options.begin(), options.end(),
                          [](const Option& a, const Option& b) { return a.label < b.label; });
-        if (group == "track") {
-            // Keep the nine original pieces together, followed by their gray moulds.
+        // Keep the familiar nine-piece starter tray together in either finish.
+        if (group == "track" || std::all_of(options.begin(), options.end(),
+                                            [](const Option& item) { return grayTrack(item.action); })) {
+            std::stable_partition(options.begin(), options.end(), [](const Option& item) {
+                const auto profile = railProfile(item.action);
+                return profile == "half" || profile == "short" || profile == "long" || profile == "curve" ||
+                       profile == "left" || profile == "right" || profile == "crossing" ||
+                       profile == "crossing.compact" || profile == "stop";
+            });
             std::stable_partition(options.begin(), options.end(),
                                   [](const Option& item) { return !grayTrack(item.action); });
         }
@@ -133,16 +152,30 @@ void Sandbox::refreshOptions() {
             if (primary != "Pick up") {
                 options.push_back({"Pick up", "move"});
             }
-            if (o->key == "tower") {
+            const auto profile = railProfile(o->key);
+            if (railFamily(o->key) == o->key && (profile == "left" || profile == "right" || isBridge(o->key))) {
+                options.push_back({isBridge(o->key) ? "Swap for switch" : "Swap for Y switch", "swap"});
+            }
+            if (isTee(o->key)) {
+                options.push_back({o->branch & 2 ? "Left arm across" : "Left arm to stem", "points", 1});
+                options.push_back({o->branch & 4 ? "Right arm across" : "Right arm to stem", "points", 2});
+                options.push_back({"Build from left curve", "path", 0});
+                options.push_back({"Build from right curve", "path", 1});
+                options.push_back({"Build across junction", "path", 2});
+            } else if (o->key == "tower") {
                 options.push_back({"Upper track across arch", "path", 0});
                 options.push_back({"Upper track along arch", "path", 1});
             } else if (tunnelHill(o->key)) {
                 options.push_back({"Build from lower track", "path", 0});
                 options.push_back({"Build from upper track", "path", 1});
-            } else if (o->key == "grand.station") {
-                options.push_back({"Build from platform 1", "path", 0});
-                options.push_back({"Build from platform 2", "path", 1});
-                options.push_back({"Build from upper track", "path", 2});
+            } else if (grandStation(o->key)) {
+                if (o->key == "grand.station") {
+                    options.push_back({"Build from platform 1", "path", 0});
+                    options.push_back({"Build from platform 2", "path", 1});
+                    options.push_back({"Detach lower tracks", "detach"});
+                }
+                options.push_back({"Fit all 3 lower tracks", "fit"});
+                options.push_back({"Build from upper track", "path", o->key == "grand.station" ? 2 : 0});
             } else if (o->key == "city") {
                 options.push_back({"Build through the arch", "path", 0});
                 options.push_back({"Build across the plaza", "path", 1});
@@ -195,6 +228,12 @@ void Sandbox::choose(int index) {
         } else {
             operate(selected);
         }
+    } else if (choice.action == "points") {
+        togglePoints(selected, choice.id);
+    } else if (choice.action == "fit" || choice.action == "detach") {
+        releasePlatforms(selected, choice.action == "fit");
+    } else if (choice.action == "swap") {
+        swapTurnout(selected);
     } else if (choice.action == "move" && o) {
         retrieve(o->key, selected);
     } else if (choice.action == "duplicate" && o) {
@@ -501,7 +540,17 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
             }
         }
         if (key == "e" || aim == -1) {
-            operate(aim);
+            if (const auto* o = state.get(aim); o && isTee(o->key)) {
+                const auto& ports = rails().at(o->key).ports;
+                const auto local = o->pose.local(hit.pos);
+                const auto nearest =
+                    std::min_element(ports.begin(), ports.end(), [&](const Port& a, const Port& b) {
+                        return (a.pos - local).length() < (b.pos - local).length();
+                    });
+                togglePoints(aim, int(nearest - ports.begin()));
+            } else {
+                operate(aim);
+            }
         }
         return;
     }
@@ -542,12 +591,14 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     }
     if (key == "x") {
         motor->speed *= -1;
+        motor->speedBias = 0;
         ++edits;
         notice(motor->speed < 0 ? "Reverse" : "Forward");
     }
     if (wheelSpeed || key == "plus" || key == "minus") {
         const bool faster = key == "plus" || key == "wheelup";
         motor->speed = std::copysign(std::clamp(std::abs(motor->speed) + (faster ? 5 : -5), 2., 90.), motor->speed);
+        motor->setSpeedBias(motor->speedBias);
         ++edits;
     }
     if (key == "v") {

@@ -94,6 +94,7 @@ void physicalTotes(double aspect) {
             REQUIRE(seen.contains("curve") && seen.contains("left") && seen.contains("right"));
         } else if (category == "trains") {
             REQUIRE(seen.contains("engine") && seen.contains("car"));
+            REQUIRE(seen.contains("silver.engine") && seen.contains("silver.coach"));
         } else {
             REQUIRE(seen.contains("tower") && seen.contains("bridge.blue") && seen.contains("strut"));
         }

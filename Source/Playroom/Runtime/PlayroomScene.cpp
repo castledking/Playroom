@@ -23,6 +23,7 @@ constexpr uint32 MovingBit = 1u << 27;
 constexpr uint32 PreviewBit = 1u << 28;
 constexpr uint32 AuthoredBit = 1u << 29;
 constexpr uint32 MarkerBit = 1u << 30;
+constexpr uint32 LitBit = 1u << 31;
 } // namespace
 
 UPlayroomScene::UPlayroomScene()
@@ -98,7 +99,7 @@ void UPlayroomScene::LightRoom(const play::Room& Room)
 void UPlayroomScene::Present(const play::Frame& Frame)
 {
     const bool bEdited = Frame.revision != Revision;
-    int32 Lamps = 0, DeskCount = 0;
+    int32 Lamps = 0, DeskCount = 0, BridgeCount = 0;
     TMap<uint32, TArray<FTransform>> Batches;
     for (const auto& Part : Frame.parts)
     {
@@ -108,6 +109,22 @@ void UPlayroomScene::Present(const play::Frame& Frame)
         }
         const bool bPreview = Part.id == -2;
         const FTransform Parent(FRotator(Part.pitch, Part.pose.yaw, 0), Position(Part.pose.pos));
+        const FTransform Body = Part.roll ? FTransform(FRotator(Part.pitch, Part.pose.yaw, Part.roll),
+                                                       Parent.GetLocation()) : Parent;
+        if (Part.id == play::Part::lightOverlay)
+        {
+            // One small pool of light under the arch reflects off passing trains.
+            const FVector Bulb = Position(Part.pose.world({play::longRun / 2, 0, play::railRise}));
+            if (!BridgeLamps.IsValidIndex(BridgeCount))
+            {
+                auto* Lamp = Light(Bulb, {1.f, .24f, .64f}, 3.f, 20.f, false);
+                Lamp->SetSourceRadius(1.4f);
+                BridgeLamps.Add(Lamp);
+            }
+            auto* Lamp = BridgeLamps[BridgeCount++].Get();
+            Lamp->SetRelativeLocation(Bulb);
+            Lamp->SetVisibility(true);
+        }
         const bool bDesk = Part.model == "desk";
         if (bEdited && !bPreview && (bDesk || Part.model == "floorlamp"))
         {
@@ -127,7 +144,7 @@ void UPlayroomScene::Present(const play::Frame& Frame)
         {
             if (const uint32* Index = OverrideIndices.Find(FName(UTF8_TO_TCHAR(Part.model.c_str()))))
             {
-                Batches.FindOrAdd(AuthoredBit | *Index | (Part.moving ? MovingBit : 0u)).Add(Parent);
+                Batches.FindOrAdd(AuthoredBit | *Index | (Part.moving ? MovingBit : 0u)).Add(Body);
                 continue;
             }
         }
@@ -193,12 +210,18 @@ void UPlayroomScene::Present(const play::Frame& Frame)
             }
             const uint32 Tint = bPreview ? (Part.valid ? 0x49edb0u : 0xff4a38u) : Block.color;
             const uint32 Key = Tint | (Form << 24) | (Part.moving ? MovingBit : 0u) |
-                               (bPreview ? PreviewBit : 0u) | (Part.id == -3 ? MarkerBit : 0u);
+                               (bPreview ? PreviewBit : 0u) | (Part.id == -3 ? MarkerBit : 0u) |
+                               (Part.id == play::Part::lightOverlay ? LitBit : 0u);
             const FVector Size = Primitives[Form]->GetBounds().BoxExtent * 2.;
             const FTransform Local(FRotator(Block.pitch, Block.yaw, Block.roll), Position(Block.center),
                                    Position(Block.size) / Size);
-            Batches.FindOrAdd(Key).Add(Local * Parent);
+            Batches.FindOrAdd(Key).Add(Local * (Block.chassis ? Parent : Body));
         }
+    }
+    // Reuse lights between visits. Never allocate a point light for an idle bridge.
+    for (int32 Index = BridgeCount; Index < BridgeLamps.Num(); ++Index)
+    {
+        BridgeLamps[Index]->SetVisibility(false);
     }
     while (bEdited && DeskLamps.Num() > DeskCount)
     {
@@ -237,14 +260,17 @@ void UPlayroomScene::Present(const play::Frame& Frame)
             Group->SetStaticMesh(Primitives[(Key & AuthoredBit) ? (Key & 0xffffffu) : ((Key >> 24) & 3)]);
             Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Group->SetCanEverAffectNavigation(false);
-            Group->SetCastShadow(!(Key & (PreviewBit | MarkerBit)));
-            UMaterialInterface* Base = (Key & PreviewBit) && Ghost ? Ghost.Get() : Surface.Get();
+            Group->SetCastShadow(!(Key & (PreviewBit | MarkerBit | LitBit)));
+            // The preview material is unlit and compensates for exposure. Its
+            // translucent color also works as a bright lens above a dark insert.
+            UMaterialInterface* Base = (Key & (PreviewBit | LitBit)) && Ghost ? Ghost.Get() : Surface.Get();
             if (Base && (!(Key & AuthoredBit) || (Key & PreviewBit)))
             {
                 auto* Dynamic = UMaterialInstanceDynamic::Create(Base, Group.Get());
                 const uint32 RGB = (Key & AuthoredBit) ? ((Key & InvalidBit) ? 0xff4a38u : 0x49edb0u) : Key;
                 const FColor Tint(uint8(RGB >> 16), uint8(RGB >> 8), uint8(RGB), 255);
-                Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Tint));
+                const float Strength = (Key & LitBit) && Ghost ? 2.6f : 1.f;
+                Dynamic->SetVectorParameterValue(TEXT("Color"), FLinearColor::FromSRGBColor(Tint) * Strength);
                 Group->SetMaterial(0, Dynamic);
             }
             Group->RegisterComponent();

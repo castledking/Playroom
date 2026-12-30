@@ -11,6 +11,17 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
     const auto angle = [](double n) { return std::to_string(int(n)) + "°"; };
     static const std::map<std::string, Caption> captions{
         {"curve", {"Curve", angle(curveDegrees) + " bend"}},
+        {"curve.tight.90", {"Tight curve", "90° · R20"}},
+        {"curve.90", {"Quarter curve", "90° · R40"}},
+        {"curve.long.45", {"Long curve 45°", "Outer · R60"}},
+        {"curve.long.90", {"Long curve 90°", "Outer · R60"}},
+        {"fork.left", {"Small left fork", "90° · R20"}},
+        {"fork.right", {"Small right fork", "90° · R20"}},
+        {"fork.y", {"Y switch", "Left or right · 45°"}},
+        {"fork.t", {"T junction", "3 switches · 90°"}},
+        {"parallel.left", {"Parallel fork L", "20 cm left"}},
+        {"parallel.right", {"Parallel fork R", "20 cm right"}},
+        {"bridge.rainbow", {"Rainbow bridge", "Train lights · 40 cm"}},
         {"short", {"Short straight", cm(shortRun)}},
         {"long", {"Long straight", cm(longRun)}},
         {"half", {"Half straight", cm(halfRun)}},
@@ -31,10 +42,13 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"incline.mountain", {"Mountain incline", cm(mountainRise) + " rise"}},
         {"mountain", {"Mountain", "Summit stop"}},
         {"station", {"Station", cm(longRun) + " platform"}},
-        {"grand.station", {"Grand Central Station", "2 lower · 1 upper"}},
+        {"grand.station", {"Grand Central Station", "2 fitted · 3 bays"}},
+        {"grand.hall", {"Grand Central Hall", "3 open bays · 1 upper"}},
         {"city", {"City Center", "Yellow tower · 4-way"}},
         {"express", {"Express locomotive", "Motorized"}},
         {"coach", {"Express coach", "Passenger carriage"}},
+        {"silver.engine", {"Silver streamliner", "Motorized locomotive"}},
+        {"silver.coach", {"Silver coach", "Passenger carriage"}},
         {"strut", {"Strut", cm(railRise) + " · stackable"}},
         {"support", {"Elevated support", cm(railRise) + " · stackable"}},
         {"engine", {"Locomotive", "Motorized"}},
@@ -372,7 +386,8 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             }
             if (motor && motor->motor()) {
                 status = motor->running ? "Running" : "Stopped";
-                status += "  ·  " + std::to_string(int(motor->speed)) + " cm/s";
+                const double speed = motor->running ? motor->travelSpeed() : motor->speed;
+                status += "  ·  " + std::to_string(std::lround(speed)) + " cm/s";
                 if (!motor->running) {
                     accent = gold;
                 }

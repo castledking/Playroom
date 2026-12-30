@@ -29,7 +29,7 @@ void check(const std::string& key, const Pose& other, bool valid, int links = 0)
 } // namespace
 
 int main() {
-    for (const auto* key : {"station", "bridge", "bridge.red", "bridge.blue"}) {
+    for (const auto* key : {"station", "bridge", "bridge.red", "bridge.blue", "bridge.rainbow"}) {
         check(key, {{-longRun, 0, 0}, 0}, true, 1);
         check(key, {{longRun, 0, 0}, 0}, true, 1);
         check(key, {{shortRun, -shortRun, -railRise}, 90}, true);
@@ -47,18 +47,19 @@ int main() {
         check("bridge", {{0, side * 10, 0}, 0}, true);
         // The truss tops are lower than a single course.
         check("bridge", {{shortRun, -shortRun, railRise}, 90}, true);
-        for (const auto* key : {"bridge.red", "bridge.blue"}) {
+        for (const auto* key : {"bridge.red", "bridge.blue", "bridge.rainbow"}) {
             check(key, {{0, side * 10, 0}, 0}, false);
             check(key, {{0, side * 11, 0}, 0}, true);
         }
     }
-    for (const auto* key : {"bridge.red", "bridge.blue"}) {
+    for (const auto* key : {"bridge.red", "bridge.blue", "bridge.rainbow"}) {
         for (double x : {suspensionInset, shortRun, longRun - suspensionInset}) {
             check(key, {{x, -shortRun, railRise}, 90}, false);
             check(key, {{x, -shortRun, -railRise}, 90}, true); // Piers are optional scenery.
         }
         check(key, {{shortRun, -shortRun, 18.5}, 90}, true);
-        check(key, {{0, 0, railRise}, 0}, true); // Clear between the towers.
+        // Only the illuminated span has a lintel over the running line.
+        check(key, {{0, 0, railRise}, 0}, std::string(key) != "bridge.rainbow");
     }
     std::cout << "Station and bridge clearances passed.\n";
 }

@@ -284,7 +284,7 @@ std::optional<Layout> decodeLayout(const std::vector<uint8_t>& bytes,
         }
         o.stored = r.integer(1) != 0;
         o.pose = {{r.number(), r.number(), r.number()}, r.number()};
-        o.branch = r.integer(1);
+        o.branch = r.integer(isTee(o.key) ? 7 : 1);
         o.at.id = r.integer(maxObjects);
         o.at.path = r.integer(255);
         o.at.distance = r.number();

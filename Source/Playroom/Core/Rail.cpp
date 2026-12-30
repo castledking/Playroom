@@ -4,8 +4,11 @@ namespace play {
 namespace {
 constexpr double seam = 0.001; // centimetres and degrees
 constexpr double oldRadius = 38.;
-constexpr const char* grayProfiles[]{"half", "short", "long", "curve", "left", "right",
-                                            "crossing", "crossing.compact", "stop"};
+constexpr const char* grayProfiles[]{"half",          "short",          "long",          "curve",
+                                     "left",          "right",          "crossing",      "crossing.compact",
+                                     "stop",          "curve.90",       "curve.long.45", "curve.long.90",
+                                     "fork.left",     "fork.right",     "fork.t",        "fork.y",
+                                     "parallel.left", "parallel.right", "curve.tight.90"};
 bool changedFamily(const std::string& key) {
     return key == "curve" || key == "left" || key == "right" || key == "hill.curve" || key == "incline.left" ||
            key == "incline.right" || key == "incline.mountain";
@@ -28,16 +31,44 @@ RailDef straight(const std::string& key, double run, double rise = 0) {
     return {key, {{{}, 180}, {end, 0}}, {{0, 1, {}, {run / 3, 0, 0}, {2 * run / 3, 0, rise}, end}}};
 }
 // Derive sockets from the same curve the train and the mesh follow.
-RailDef bend(const std::string& key, double sweep, double rise = 0, bool turnout = false) {
-    RailDef result = turnout ? straight(key, longRun) : RailDef{key, {{{}, 180}}, {}};
+void appendBend(RailDef& result, double sweep, double rise, double lead, double radius) {
     const int exit = int(result.ports.size());
-    auto path = Path::turn(0, exit, {}, 0, sweep, rise, turnout ? halfRun : 0.);
+    auto path = Path::turn(0, exit, {}, 0, sweep, rise, lead, radius);
     result.ports.push_back(
-        {path.sample(path.length).pos, sweep, key == "incline.mountain" ? "summit" : "standard"});
+        {path.sample(path.length).pos, sweep, result.key == "incline.mountain" ? "summit" : "standard"});
     result.paths.push_back(path);
-    if (turnout) {
-        result.switchPort = 0;
+}
+RailDef bend(const std::string& key, double sweep, double rise = 0, double radius = curveRadius) {
+    RailDef result{key, {{{}, 180}}, {}};
+    appendBend(result, sweep, rise, 0, radius);
+    return result;
+}
+RailDef turnout(const std::string& key, double side, bool compact) {
+    auto result = straight(key, compact ? shortRun : longRun);
+    result.switchPort = 0;
+    appendBend(result, side * (compact ? 90 : curveDegrees), 0, compact ? 0 : halfRun,
+               compact ? tightRadius : curveRadius);
+    return result;
+}
+RailDef split(const std::string& key, bool tee) {
+    RailDef result{key, {{{}, 180}}, {}, 0};
+    for (double side : {-1., 1.}) {
+        appendBend(result, side * (tee ? 90 : curveDegrees), 0, tee ? 0 : halfRun,
+                   tee ? tightRadius : curveRadius);
     }
+    if (tee) {
+        result.paths.push_back(line(1, 2, result.ports[1].pos, result.ports[2].pos));
+    }
+    return result;
+}
+RailDef parallelFork(const std::string& key, double side) {
+    auto result = straight(key, longRun);
+    result.switchPort = 0;
+    // A symmetric S with parallel endpoint tangents and a smooth inflection.
+    const Vec3 end{longRun, side * laneSpacing};
+    const Vec3 handle{longRun * .42, 0};
+    result.ports.push_back({end, 0});
+    result.paths.emplace_back(0, 2, Vec3{}, handle, end - handle, end);
     return result;
 }
 
@@ -121,10 +152,11 @@ std::string railProfile(const std::string& key) {
 
 Path::Path(int start, int end) : from(start), to(end), length(0), traffic(Traffic::Both) {}
 
-Path Path::turn(int from, int to, Vec3 start, double heading, double sweep, double rise, double lead) {
+Path Path::turn(int from, int to, Vec3 start, double heading, double sweep, double rise, double lead,
+                double radius) {
     Path path(from, to);
     if (!finiteVector(start) || !std::isfinite(heading) || !std::isfinite(sweep) || sweep == 0 ||
-        !std::isfinite(rise) || !std::isfinite(lead) || lead < 0) {
+        !std::isfinite(rise) || !std::isfinite(lead) || lead < 0 || !std::isfinite(radius) || radius <= 0) {
         return path;
     }
     path.controls[0] = start;
@@ -132,7 +164,8 @@ Path Path::turn(int from, int to, Vec3 start, double heading, double sweep, doub
     path.sweep = sweep;
     path.rise = rise;
     path.lead = lead;
-    const double run = curveRadius * std::abs(rad(sweep));
+    path.radius = radius;
+    const double run = radius * std::abs(rad(sweep));
     path.length = lead + run;
     if (rise == 0) {
         for (size_t i = 1; i < path.arc.size(); ++i) {
@@ -157,9 +190,9 @@ Sample Path::onTurn(double t) const {
     const double angle = rad(std::abs(sweep)) * t;
     const double side = sweep < 0 ? -1 : 1;
     const double dz = 6 * rise * t * (1 - t);
-    const Vec3 offset{lead + curveRadius * std::sin(angle), side * curveRadius * (1 - std::cos(angle)),
+    const Vec3 offset{lead + radius * std::sin(angle), side * radius * (1 - std::cos(angle)),
                       rise * t * t * (3 - 2 * t)};
-    const Vec3 tangent{std::cos(angle), side * std::sin(angle), dz / (curveRadius * std::abs(rad(sweep)))};
+    const Vec3 tangent{std::cos(angle), side * std::sin(angle), dz / (radius * std::abs(rad(sweep)))};
     return {controls.front() + offset.rotated(heading), tangent.rotated(heading).unit()};
 }
 
@@ -179,8 +212,8 @@ Path::Path(int start, int end, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Traffic allowed)
     }
 }
 Sample Path::sample(double distance) const {
-    // Interpolate arc length rather than stepping in t. This keeps the motor
-    // speed constant through turnouts and ramps with non-uniform control spacing.
+    // Arc length preserves the requested travel distance even where the
+    // control points of a turnout or ramp are spaced unevenly.
     if (!(length > 0)) {
         return {controls.front(), {}};
     }
@@ -217,6 +250,7 @@ std::map<std::string, RailDef>& registry() {
         add(straight("bridge", longRun));
         add(straight("bridge.red", longRun));
         add(straight("bridge.blue", longRun));
+        add(straight("bridge.rainbow", longRun));
         add(straight("station", longRun));
         add(straight("incline", longRun, railRise));
         add(bend("incline.left", -2 * curveDegrees, railRise));
@@ -228,8 +262,18 @@ std::map<std::string, RailDef>& registry() {
              -1,
              8});
         add(bend("curve", curveDegrees));
-        add(bend("left", -curveDegrees, 0, true));
-        add(bend("right", curveDegrees, 0, true));
+        add(bend("curve.90", 90));
+        add(bend("curve.tight.90", 90, 0, tightRadius));
+        add(bend("curve.long.45", curveDegrees, 0, outerRadius));
+        add(bend("curve.long.90", 90, 0, outerRadius));
+        add(turnout("left", -1, false));
+        add(turnout("right", 1, false));
+        add(turnout("fork.left", -1, true));
+        add(turnout("fork.right", 1, true));
+        add(split("fork.y", false));
+        add(split("fork.t", true));
+        add(parallelFork("parallel.left", -1));
+        add(parallelFork("parallel.right", 1));
         RailDef crossing = straight("crossing", longRun);
         const double half = longRun / 2;
         crossing.ports.push_back({{half, -half, 0}, -90});
@@ -248,6 +292,9 @@ std::map<std::string, RailDef>& registry() {
         const Vec3 e{half, -half, railRise}, f{half, half, railRise};
         add({"grand.station", {{a, 180}, {b, 0}, {c, 180}, {d, 0}, {e, -90}, {f, 90}},
              {line(0, 1, a, b), line(2, 3, c, d), line(4, 5, e, f)}});
+        // Open portals use ordinary movable rails. Keep all original indices on
+        // the bundled station until the player releases its two platform lines.
+        add({"grand.hall", {{e, -90}, {f, 90}}, {line(0, 1, e, f)}});
         // A tower contributes only the upper diamond. Any line under it is independent.
         add(compactCrossing("tower", railRise));
         add(compactCrossing("crossing.compact", 0));
@@ -288,12 +335,23 @@ const std::map<std::string, RailDef>& rails() {
     return registry();
 }
 
+int routeAt(const RailDef& def, int entry, int branch) {
+    if (entry < 0 || def.switchPort < 0) {
+        return -1;
+    }
+    if (isTee(def.key) && entry < 3) {
+        // Paths 0 and 1 fan out from the stem. Path 2 joins the two side arms.
+        const bool alternate = (branch & (1 << entry)) != 0;
+        return entry == 0 ? int(alternate) : alternate ? entry - 1 : 2;
+    }
+    return entry == def.switchPort ? branch : -1;
+}
+
 bool registerRail(RailDef def) {
-    if (!identifier(def.key) || def.key.starts_with("bin.") || def.key == "engine" || def.key == "car" ||
-        def.key == "express" || def.key == "coach" || def.key == "support" || def.key == "strut" ||
-        def.ports.empty() || def.ports.size() > 64 ||
-        def.paths.empty() || def.paths.size() > 64 || def.switchPort < -1 ||
-        def.switchPort >= static_cast<int>(def.ports.size()) || (def.switchPort >= 0 && def.paths.size() != 2) ||
+    if (!identifier(def.key) || def.key.starts_with("bin.") || builtInVehicle(def.key) || def.key == "support" ||
+        def.key == "strut" || def.ports.empty() || def.ports.size() > 64 || def.paths.empty() ||
+        def.paths.size() > 64 || def.switchPort < -1 || def.switchPort >= static_cast<int>(def.ports.size()) ||
+        (def.switchPort >= 0 && def.paths.size() != (isTee(def.key) ? 3 : 2)) ||
         !(def.bufferLength >= 0 && def.bufferLength <= 100)) {
         return false;
     }
@@ -346,7 +404,7 @@ bool registerRail(RailDef def) {
         }
     }
     for (int i = 0; i < static_cast<int>(users.size()); ++i) {
-        if (users[i] != (def.switchPort == i ? 2 : 1)) {
+        if (users[i] != (def.switchPort == i || isTee(def.key) ? 2 : 1)) {
             return false;
         }
     }
@@ -362,7 +420,7 @@ bool registerRail(RailDef def) {
     };
     auto samePath = [](const Path& a, const Path& b) {
         return a.from == b.from && a.to == b.to && a.traffic == b.traffic && a.heading == b.heading &&
-               a.sweep == b.sweep && a.rise == b.rise && a.lead == b.lead &&
+               a.sweep == b.sweep && a.rise == b.rise && a.lead == b.lead && a.radius == b.radius &&
                std::equal(a.controls.begin(), a.controls.end(), b.controls.begin(), sameVector);
     };
     return old.switchPort == def.switchPort && old.bufferLength == def.bufferLength &&
@@ -430,8 +488,10 @@ Graph::Node::Node(const Piece& part, const RailDef& definition)
         reserve(0, 36, -12, 22, 0, 60);
     } else if (def->key == "city") {
         reserve(16, 38, -18.5, 18.5, 0, 44);
-    } else if (def->key == "grand.station") {
-        reserve(2, 38, -18.5, 18.5, 0, 31.2);
+    } else if (grandStation(def->key)) {
+        reserve(2, 38, -18.5, -14.75, 0, 31.2);
+        reserve(2, 38, 14.75, 18.5, 0, 31.2);
+        reserve(2, 38, -14.75, 14.75, railRise - 1.15, 31.2);
     } else if (def->key == "station") {
         // The platform extends to the sockets, but its canopy ends inboard.
         // Keep the opposite side free for a parallel line.
@@ -441,6 +501,9 @@ Graph::Node::Node(const Piece& part, const RailDef& definition)
         // Match the two deck edges and individual posts in Toys.cpp. Never
         // reserve the optional piers underneath or the channel between posts.
         const bool suspended = isSuspension(def->key);
+        if (def->key == "bridge.rainbow") {
+            reserve(longRun / 2 - 1.225, longRun / 2 + 1.225, -railWidth / 2, railWidth / 2, railRise, 18.5);
+        }
         const auto ends = bridgeBearings(def->key, longRun);
         for (double sign : {-1., 1.}) {
             auto side = [&](double start, double end, double outer, double height) {
@@ -725,7 +788,9 @@ std::optional<Cursor> Graph::nearest(Vec3 point, double radius) const {
             // selected points there, but keep a trailing leg selectable.
             const bool shared =
                 result && result->id == id && node.def->switchPort >= 0 && std::abs(error - radius) < 1e-9;
-            if (shared ? index == node.piece.branch : error < radius || (!result && error <= radius)) {
+            const int entry = nearestDistance < path.length / 2 ? path.from : path.to;
+            if (shared ? index == routeAt(*node.def, entry, node.piece.branch)
+                       : error < radius || (!result && error <= radius)) {
                 result = Cursor{id, index, nearestDistance, path.traffic == Traffic::ToFrom ? -1 : 1};
                 radius = error;
             }
@@ -771,11 +836,16 @@ bool Graph::advance(Cursor& at, double distance, const Cursor* guide) const {
         // A train can enter a trailing leg against the switch setting, then
         // reverse with cars still on the trunk. Follow the preceding vehicle
         // through the points without changing the player's switch setting.
-        const int branch =
-            guide && guide->id == socket.neighbor && valid(*guide) ? guide->path : node->piece.branch;
+        int branch = routeAt(*node->def, socket.entry, node->piece.branch);
+        if (branch >= 0 && guide && guide->id == socket.neighbor && valid(*guide)) {
+            const auto& guided = node->def->paths[guide->path];
+            if (guided.from == socket.entry || guided.to == socket.entry) {
+                branch = guide->path;
+            }
+        }
         int route = -1, away = 0;
         for (int i = 0; i < static_cast<int>(node->def->paths.size()); ++i) {
-            if (socket.entry == node->def->switchPort && i != branch) {
+            if (branch >= 0 && i != branch) {
                 continue;
             }
             const Path& option = node->def->paths[i];

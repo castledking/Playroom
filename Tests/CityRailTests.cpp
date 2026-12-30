@@ -157,6 +157,15 @@ void extendLandmark(const std::string& key, const std::string& query, const std:
             EXPECT(std::abs(track->pose.pos.z - (i == 2 ? railRise : 0.)) < 1e-6);
         }
     }
+    if (key == "grand.station") {
+        const auto stationId = landmark.id;
+        aim(game, landmark.pose.world({20, 0, 16}));
+        contextAction(game, "Fit all 3 lower tracks");
+        EXPECT(game.layout().get(stationId)->key == "grand.hall");
+        EXPECT(game.network().links().size() == 6);
+        game.undo();
+        EXPECT(game.layout().get(stationId)->key == "grand.station");
+    }
     const auto bytes = game.save();
     Sandbox restored;
     EXPECT(restored.load(bytes) && restored.save() == bytes);
@@ -182,6 +191,67 @@ void extendIntoStation() {
     EXPECT(train.id == station.id && train.path == 2);
     EXPECT(game.network().advance(train, longRun) && train.id == game.layout().objects.rbegin()->first);
     EXPECT(std::abs(game.network().sample(train).pos.z - railRise) < 1e-6);
+}
+
+void independentPlatforms() {
+    Layout l;
+    const Pose origin{{235, 300, 0}, 33};
+    l.objects.emplace(1, Object{1, "grand.station", origin});
+    const auto& def = rails().at("grand.station");
+    for (int i = 0; i < 3; ++i) {
+        const auto& port = def.ports[def.paths[i].to];
+        l.objects.emplace(2 + i, Object{2 + i, "short", {origin.world(port.pos), port.yaw + origin.yaw}});
+        Object train{5 + i, "engine"};
+        train.at = {1, i, 6, 1};
+        l.objects.emplace(train.id, train);
+    }
+    const auto bytes = encodeLayout(l, l.network());
+    Sandbox game;
+    EXPECT(game.load(bytes) && game.releasePlatforms(1, false));
+    EXPECT(game.layout().get(1)->key == "grand.hall");
+    EXPECT(game.network().links().size() == 3);
+    for (int i = 0; i < 3; ++i) {
+        auto at = game.layout().get(5 + i)->at;
+        EXPECT(at.path == 0 && (i == 2 ? at.id == 1 : at.id != 1));
+        EXPECT((game.network().sample(at).pos - origin.world(def.paths[i].sample(6).pos)).length() < 1e-6);
+        EXPECT(game.network().advance(at, 40) && at.id == 2 + i);
+    }
+    game.undo();
+    EXPECT(game.save() == bytes);
+    EXPECT(game.releasePlatforms(1, true));
+    const auto middle = game.network().nearest(origin.world({20, 0}), .001);
+    EXPECT(middle && game.layout().get(middle->id)->key == "long");
+    EXPECT(!game.releasePlatforms(1, true));
+    EXPECT(game.store(middle->id) && !game.network().nearest(origin.world({20, 0}), .001));
+    EXPECT(game.network().links().size() == 3);
+    game.undo();
+    const auto full = game.save();
+    Sandbox copy;
+    EXPECT(copy.load(full) && copy.save() == full);
+    // An oncoming train in the centre bay should pass both outer trains.
+    auto loaded = copy.layout();
+    Object silver{50, "silver.engine"};
+    silver.at = {middle->id, 0, 34, -1};
+    loaded.objects.emplace(silver.id, silver);
+    EXPECT(game.load(encodeLayout(loaded, loaded.network())));
+    for (Id id : {5, 6, 50}) {
+        EXPECT(game.operate(id));
+    }
+    for (int i = 0; i < 60; ++i) {
+        game.tick(1. / 60);
+    }
+    for (Id id : {5, 6, 50}) {
+        EXPECT(game.layout().get(id)->running);
+    }
+    EXPECT(std::abs(game.layout().get(50)->at.distance - 7.) < .001);
+    auto model = grandStationShapes();
+    for (auto& part : model) {
+        part.solid = true;
+    }
+    for (double y : {-halfRun, 0., halfRun}) {
+        const Shapes corridor{{{20, y, trainClearance / 2}, {40, 9.6, trainClearance}, 0}};
+        EXPECT(!overlapsSolid({}, corridor, {}, model));
+    }
 }
 
 void expressThroughSwitch(const std::string& key) {
@@ -228,6 +298,7 @@ int main() {
     extendLandmark("grand.station", "grand central",
                    {"Build from platform 1", "Build from platform 2", "Build from upper track"});
     extendIntoStation();
+    independentPlatforms();
     expressThroughSwitch("gray.left");
     expressThroughSwitch("gray.right");
     std::cout << "City railway and Grand Central tests passed\n";

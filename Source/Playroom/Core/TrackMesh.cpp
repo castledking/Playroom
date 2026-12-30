@@ -48,8 +48,10 @@ struct Mould {
         // The bed sweep stops at the back of each socket. The mating ends
         // themselves are solid plates in the port frame, even on bends.
         const bool bed = joints && width == railWidth;
-        const bool startPlate = bed && from == 0 && ownsStart;
-        const bool endPlate = bed && to == length && ownsEnd;
+        // Every arm leaves the back of its socket in the same flat plane,
+        // even when another route owns the connector at this end.
+        const bool startPlate = bed && from == 0;
+        const bool endPlate = bed && to == length && path.to >= 0;
         if (startPlate) {
             from += socketDepth();
         }
@@ -237,10 +239,25 @@ struct Mould {
         row(0, edge, 1, 0);
     }
 
-    void deck(const Finish& f, bool elevated, bool second, bool points, bool diamond, bool selected,
-              double lead, double middle) {
+    // The orange blade lies between the runners and follows the active
+    // centreline. Each entrance of a T can throw its own blade independently.
+    void blade(bool reverse, double lead) {
+        const double base = std::max(socketDepth() + .22, lead - 2.5);
+        const double tip = lead > 0 ? lead + 8.2 : 5.85;
+        auto tongue = [&](double a, double b, double width) {
+            strip(reverse ? length - b : a, reverse ? length - a : b, 0, width, seat, railTop - .1, .1, 0xff8016,
+                  0xb54012);
+        };
+        tongue(base, tip - 1.8, 1.64);
+        tongue(tip - 1.8, tip - .8, 1.1);
+        tongue(tip - .8, tip, .62);
+    }
+
+    void deck(const Finish& f, bool elevated, bool second, bool points, bool diamond, bool selected, double lead,
+              double middle, bool symmetric) {
         const bool fork = points && second;
-        const double begin = fork ? lead : 0.;
+        const bool through = fork && !ownsStart && !ownsEnd;
+        const double begin = fork ? std::max(lead, socketDepth()) : 0.;
         const double end = length;
         // Leave the primary roadbed continuous at a crossing. Its arms overlap
         // only under the chamfer. Never raise a second pair of rail endpoints.
@@ -250,18 +267,23 @@ struct Mould {
         if (second && diamond) {
             bed(0, middle - railWidth / 2 + .14, 0);
             bed(middle + railWidth / 2 - .14, end, 0);
+        } else if (through) {
+            // Both exits on the T already have moulded ends on the curved arms.
+            bed(0, end, .04);
         } else if (fork) {
             // The concealed portion of the branch is recessed 0.2 mm so the
             // moulds can't flicker where they merge. Both exits are flush.
             const double split = end - socketDepth() - 1.;
-            bed(std::max(begin, socketDepth()), split, .02);
+            bed(lead, split, .02);
             bed(split, end, 0);
         } else {
             // The primary path already supplied the shared switch socket.
             bed(ownsStart ? 0 : socketDepth(), path.to >= 0 && !ownsEnd ? end - socketDepth() : end, 0);
         }
 
-        const double tiesFrom = fork ? lead : 0.;
+        // Mirror the tie pitch on a Y. The gap between its arms grows at
+        // twice the lateral offset of either one, unlike a straight turnout.
+        const double tiesFrom = fork && !symmetric ? lead : 0.;
         const int count = std::max(1, int(std::round((length - tiesFrom) / (halfRun / 4))));
         const double pitch = (length - tiesFrom) / count;
         // Move only the end ties inward to leave the rectangular tabs clear.
@@ -271,7 +293,8 @@ struct Mould {
         for (int i = 1; first <= last && i < count; ++i) {
             const double d = std::clamp(tiesFrom + pitch * i, first, last);
             if ((diamond && std::abs(d - middle) < railWidth / 2 + .65) ||
-                (fork && std::abs(sample(d).pos.y) < railWidth - .25)) {
+                (through && std::abs(d - middle) > railWidth / 2) ||
+                (fork && !through && std::abs(sample(d).pos.y) * (symmetric ? 2 : 1) < railWidth - .25)) {
                 continue;
             }
             strip(d - .55, d + .55, 0, railWidth - .94, seat, bedTop + .155, .07, f.tie);
@@ -295,8 +318,10 @@ struct Mould {
                 runner(0, middle - gauge - gap);
                 runner(middle - gauge + gap, middle + gauge - gap);
                 runner(middle + gauge + gap, end);
+            } else if (through) {
+                runner(begin, end - socketDepth(), railTop - .085);
             } else if (points && !selected) {
-                const double a = second ? std::max(begin, .5) : lead;
+                const double a = std::max(lead, socketDepth());
                 if (!second) {
                     strip(0, a, centre, railHeadWidth, seat, railTop, .105, 0xffb728, f.edge, true);
                 }
@@ -332,23 +357,37 @@ struct Mould {
 TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
     TrackMesh mesh;
     const auto family = railProfile(def.key);
-    const bool points = family == "left" || family == "right";
-    const bool diamond = family == "crossing" || family == "crossing.compact" || family == "tower" || family == "city";
+    const bool tee = isTee(def.key);
+    const bool symmetric = tee || family == "fork.y";
+    const bool split = symmetric || family == "fork.left" || family == "fork.right" || family == "parallel.left" ||
+                       family == "parallel.right";
+    const bool points = split || family == "left" || family == "right";
+    const bool diamond =
+        family == "crossing" || family == "crossing.compact" || family == "tower" || family == "city";
     const bool ramp = isIncline(def.key), gray = grayTrack(def.key);
-    const double lead = railFamily(def.key) == def.key ? halfRun : 0.;
+    const double lead = railFamily(def.key) == def.key && points && (!split || family == "fork.y") ? halfRun : 0.;
     for (int i = 0; i < int(def.paths.size()); ++i) {
         const auto& path = def.paths[i];
         const bool high = raised || ramp || isBridge(def.key) || path.sample(0).pos.z >= railRise;
-        // Only the first route owns the shared end of a turnout.
+        // The curved arms of a T own the sockets on both sides of the through line.
+        const bool through = tee && i == 2;
         Mould mould{mesh, path, path.length + (path.to < 0 ? def.bufferLength : 0),
-                    i == 0 || path.from != def.switchPort, path.to >= 0 && (i == 0 || path.to != def.switchPort)};
+                    !through && (i == 0 || path.from != def.switchPort),
+                    !through && path.to >= 0 && (i == 0 || path.to != def.switchPort)};
+        const bool selected = i == (tee ? routeAt(def, def.switchPort, branch) : branch);
         Finish finish = gray ? slate : high ? green : honey;
         if (def.switchPort >= 0) {
             // Also highlight custom turnouts, whose shared port can be at either end.
-            finish.rail = branch == i ? 0xffb728 : gray ? 0x526270 : 0x936035;
+            finish.rail = selected ? 0xffb728 : gray ? 0x526270 : 0x936035;
         }
         const double middle = family == "city" && i == 0 ? cityCrossingX : mould.length / 2;
-        mould.deck(finish, high, i != 0, points, diamond, branch == i, lead, middle);
+        mould.deck(finish, high, i != 0, points, diamond, selected, lead, middle, symmetric);
+        if (split && routeAt(def, path.from, branch) == i) {
+            mould.blade(false, lead);
+        }
+        if (tee && routeAt(def, path.to, branch) == i) {
+            mould.blade(true, lead);
+        }
         if (ramp || (raised && hasRaisedVariant(def.key))) {
             mould.guard(ramp, finish);
         }

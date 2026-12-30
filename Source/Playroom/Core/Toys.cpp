@@ -159,6 +159,59 @@ void suspensionBridge(Kit& kit, double length, unsigned tower) {
     }
 }
 
+// Dark translucent-looking inserts in the mould, with a thin, bright face
+// over each one while a train is on the span. All seven colors share batches
+// across copies of the bridge, independently of their pier configuration.
+void rainbowLenses(Kit& kit, double length, bool lit) {
+    constexpr std::array<unsigned, 7> colors{0xff294f, 0xff831c, 0xffdf28, 0x2bff89, 0x28dcff, 0x456aff, 0xd64aff};
+    const double step = (length - 3.) / colors.size();
+    for (double side : {-1., 1.}) {
+        for (int i = 0; i < int(colors.size()); ++i) {
+            const unsigned color = lit ? colors[i] : 0x3b5e83;
+            // Graduated windows up the outside of each pylon.
+            kit.box({length / 2, side * (lit ? 6.19 : 6.08), 3.48 + 1.38 * i},
+                    {1.82 - .105 * i, lit ? .12 : .24, 1.26}, color);
+            // Side strips and the two faces of the arch remain visible from a cab.
+            kit.box({1.5 + (i + .5) * step, side * (lit ? 5.58 : 5.46), .62}, {step - .19, lit ? .12 : .24, .68},
+                    color);
+            const double x = length / 2 + side * (lit ? .96 : .86);
+            kit.box({x, (i - 3.) * 1.27, 12.95}, {lit ? .12 : .22, 1.15, .7}, color);
+        }
+    }
+}
+
+void rainbowBridge(Kit& kit, double length) {
+    constexpr unsigned cobalt = 0x1753ac, sky = 0x2b87df, pearl = 0xfffae9, navy = 0x17385b;
+    const double middle = length / 2;
+    for (double side : {-1., 1.}) {
+        const double y = side * 5.1;
+        kit.box({middle, side * 4.7, .49}, {length, 1.4, .98}, cobalt, 0, 0, 0, true);
+        kit.box({middle, y, 1.15}, {length - 1, 1.12, .34}, pearl);
+        for (const double x : {suspensionInset, middle, length - suspensionInset}) {
+            kit.box({x, side * 5.2, 1.2}, {3.4, 2.4, 2.4}, cobalt, 0, 0, 0, true);
+            kit.box({x, side * 5.2, 2.42}, {2.88, 2.1, .35}, sky);
+        }
+        // White stays fan from the crown to individual sockets on each side.
+        for (double sign : {-1., 1.}) {
+            for (int i = 0; i < 6; ++i) {
+                const double offset = 3.5 + (middle - 5.) * i / 5.;
+                const Vec3 foot{middle + sign * offset, y, 1.6};
+                const Vec3 tip{middle + sign * .86, y, 11.38 + i * .46};
+                const Vec3 d = tip - foot;
+                kit.round((foot + tip) * .5, {.36, .36, d.length() + .26}, pearl, deg(std::atan2(-d.x, d.z)));
+                kit.box(foot, {1.04, 1.26, .64}, sky);
+            }
+        }
+        kit.box({middle, y, 8.15}, {2.42, 1.92, 11.5}, pearl, 0, 0, 0, true);
+        kit.box({middle, side * 6.02, 7.62}, {2.12, .18, 9.89}, navy);
+        kit.box({middle, y, 13.48}, {2.44, 2.12, 1.1}, cobalt);
+        kit.span({middle, y, 13.46}, {middle, 0, 17.92}, 1.82, 1.05, pearl, .15, true);
+    }
+    kit.box({middle, 0, 12.95}, {1.7, 9.5, 1.12}, navy, 0, 0, 0, true);
+    kit.box({middle, 0, 17.89}, {2.35, 2.05, 1.2}, cobalt);
+    rainbowLenses(kit, length, false);
+}
+
 void bridgePiers(Kit& kit, double x) {
     constexpr unsigned stone = 0xa8aba6, seam = 0x8c908d, cap = 0xc7c9bf;
     for (double side : {-1., 1.}) {
@@ -339,15 +392,25 @@ void clockTower(Kit& kit, double length) {
     }
 }
 
-void chassis(Kit& kit) {
-    kit.box({0, 0, 2.45}, {13.6, 6, 1.5}, coal, 0, 0, 0, true);
+void chassis(Kit& kit, Chassis style) {
+    const bool roundedNose = style == Chassis::SilverCab;
+    const bool silver = style != Chassis::Standard;
+    // Keep the running surface centred on the rails under the curved pilot.
+    const double tread = silver ? .78 : 1.15;
+    const double rim = silver ? 1.76 : 2.1;
+    // Shorten the frame behind a rounded pilot without moving the couplers or axles.
+    const double inset = roundedNose ? 2.7 : 0.;
+    kit.box({-inset / 2, 0, 2.45}, {13.6 - inset, 6, 1.5}, coal, 0, 0, 0, true);
+    if (roundedNose) {
+        kit.round({4.1, 0, 2.45}, {6.46, 6, 1.5}, coal);
+    }
     for (double sign : {-1., 1.}) {
         kit.box({sign * 7.15, 0, 1.85}, {1.7, 1.3, .65}, rubber);
         kit.round({sign * 7.8, 0, 1.85}, {1.5, 1.5, .55}, steel, 90);
         for (double x : {-4.5, 4.5}) {
-            kit.round({x, sign * railGauge / 2, 1.4}, {2.8, 2.8, 1.15}, rubber, 0, 90);
-            kit.round({x, sign * 2.98, 1.4}, {2.1, 2.1, .3}, red, 0, 90);
-            kit.round({x, sign * 3.16, 1.4}, {.78, .78, .35}, brass, 0, 90);
+            kit.round({x, sign * railGauge / 2, 1.4}, {2.8, 2.8, tread}, rubber, 0, 90);
+            kit.round({x, sign * (silver ? 2.86 : 2.98), 1.4}, {rim, rim, .3}, silver ? coal : red, 0, 90);
+            kit.round({x, sign * (silver ? 3.07 : 3.16), 1.4}, {.78, .78, .35}, silver ? steel : brass, 0, 90);
         }
     }
 }
@@ -401,6 +464,15 @@ void coach(Kit& kit) {
 } // namespace play::toyart
 
 namespace play {
+const Shapes& rainbowLights() {
+    static const Shapes lights = [] {
+        toyart::Kit kit;
+        toyart::rainbowLenses(kit, longRun, true);
+        return kit.parts;
+    }();
+    return lights;
+}
+
 Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pierMask) {
     using namespace toyart;
     const auto entry = rails().find(key);
@@ -414,9 +486,14 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
     const bool guarded = ramp || (raised && hasRaisedVariant(key));
     for (int index = 0; index < static_cast<int>(def.paths.size()); ++index) {
         const auto& path = def.paths[index];
-        const bool elevated = guarded || suspension || key == "bridge" || path.sample(0).pos.z >= railRise;
-        const unsigned rail = def.switchPort >= 0 ? (index == branch ? amber : gray ? 0x526270 : 0x885531)
-                                                  : (gray ? 0xcdd8dd : elevated ? mint : pale);
+        const bool elevated =
+            raised || guarded || suspension || key == "bridge" || path.sample(0).pos.z >= railRise;
+        const unsigned rail = def.switchPort >= 0 ? (index == play::routeAt(def, def.switchPort, branch) ? amber
+                                                     : gray ? 0x526270
+                                                            : 0x885531)
+                                                  : (gray       ? 0xcdd8dd
+                                                     : elevated ? mint
+                                                                : pale);
         roadbed(kit, path, path.to < 0 ? def.bufferLength : 0, gray ? 0x78848d : elevated ? teal : 0xc7894b,
                 gray ? 0x97a3aa : elevated ? 0x286f65 : 0xae6936, rail);
         if (guarded) {
@@ -438,8 +515,19 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
         kit.box({halfRun, side * 4.5, .8}, {5, 3, 1.6}, blue, 0, 0, 0, true);
         kit.round({halfRun, side * 5, 2}, {2.4, 2.4, 1.2}, coal);
         kit.box({halfRun, side * 5, 2.9}, {3.5, 1, 1}, amber, branch ? -side * 45 : 0);
+    } else if (family == "fork.left" || family == "fork.right" || family == "fork.y" ||
+               family == "parallel.left" || family == "parallel.right") {
+        // Orange thumb tab on a moulded shelf outside the swept wheel path.
+        const double side = family.ends_with("left") ? 1. : -1.;
+        const double x = family == "fork.y" ? 6. : 10.;
+        const unsigned plastic = gray ? 0x78848d : raised ? teal : 0xc7894b;
+        kit.box({x, side * 5.1, .35}, {5, 2.6, .7}, plastic);
+        kit.box({x, side * 5.2, .72}, {3.25, .91, .12}, coal);
+        kit.round({x + (branch ? 1. : -1.), side * 5.2, 1.29}, {.89, .89, 1.27}, 0xff760b);
     } else if (key == "bridge") {
         viaduct(kit, length);
+    } else if (key == "bridge.rainbow") {
+        rainbowBridge(kit, length);
     } else if (suspension) {
         suspensionBridge(kit, length, key == "bridge.red" ? red : 0x1963bb);
     } else if (key == "station") {
@@ -447,17 +535,21 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
     } else if (key == "tower") {
         clockTower(kit, length);
     } else if (key == "mountain" || tunnelHill(key) || cityLandmark(key)) {
-        const auto scenery = key == "city" ? cityCenterShapes()
-                           : key == "grand.station" ? grandStationShapes()
-                           : key == "mountain" ? mountainShapes() : hillShapes(def);
+        const auto scenery = key == "city"       ? cityCenterShapes()
+                             : grandStation(key) ? grandStationShapes()
+                             : key == "mountain" ? mountainShapes()
+                                                 : hillShapes(def);
         kit.parts.insert(kit.parts.end(), scenery.begin(), scenery.end());
     }
     return kit.parts;
 }
 
-Shapes vehicleChassis() {
+Shapes vehicleChassis(Chassis style) {
     toyart::Kit kit;
-    toyart::chassis(kit);
+    toyart::chassis(kit, style);
+    for (auto& piece : kit.parts) {
+        piece.chassis = true;
+    }
     return kit.parts;
 }
 

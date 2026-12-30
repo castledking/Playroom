@@ -15,6 +15,7 @@ struct Shape {
     bool shelf = false;     // usable horizontal surface of a built-in ledge
     bool trackProxy = false; // collision geometry replaced by the swept surface for rendering
     bool lampProxy = false; // simpler shade and base for placement and the SDL client
+    bool chassis = false; // wheelsets and couplers follow the rails without body roll
 };
 using Shapes = std::vector<Shape>;
 bool overlapsSolid(Pose a, const Shapes& first, Pose b, const Shapes& second);
@@ -83,8 +84,11 @@ Shapes mountainShapes();
 Shapes grandStationShapes();
 Shapes cityCenterShapes();
 Shapes expressShapes(bool motor);
-Shapes vehicleChassis();
+Shapes silverShapes(bool motor);
+enum class Chassis { Standard, SilverCab, SilverCoach };
+Shapes vehicleChassis(Chassis style = Chassis::Standard);
 Shapes trackShapes(const std::string& key, int branch, bool raised = false, unsigned pierMask = 3);
+const Shapes& rainbowLights();
 Shapes vehicleShapes(bool motor);
 Shapes supportShapes();
 Shapes strutShapes();

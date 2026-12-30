@@ -7,6 +7,29 @@ void vehiclePose(Object& o, double& pitch, const Graph& graph) {
     o.pose = {s.pos + Vec3{0, 0, railTop}, deg(std::atan2(s.tangent.y, s.tangent.x))};
     pitch = deg(std::asin(std::clamp(s.tangent.z, -1., 1.)));
 }
+
+// A geared toy motor resists gravity and restores the requested speed on
+// level track. Integrate dv/dt = -g * sin(grade) - v/tau for the speed bias.
+double trainStep(Object& motor, double slope, double seconds) {
+    constexpr double gravity = 48.; // cm/s² effective pull through the drive gears
+    constexpr double recovery = 1.1; // seconds to shed 63% of an excursion
+    const double before = motor.travelSpeed();
+    const double target = -gravity * recovery * (motor.speed < 0 ? -slope : slope);
+    motor.setSpeedBias(target + (motor.speedBias - target) * std::exp(-seconds / recovery));
+    return (before + motor.travelSpeed()) * .5 * seconds;
+}
+
+double turnLean(Vec3 from, Vec3 to, double speed, double seconds) {
+    // The change of horizontal tangent gives lateral acceleration on the
+    // actual route through a switch. It also handles reversing and yaw wrap.
+    const double t = std::clamp((std::abs(speed) - 27.) / 20., 0., 1.);
+    if (t == 0) {
+        return 0;
+    }
+    const double lateral = speed * (from.x * to.y - from.y * to.x) / seconds;
+    const double angle = deg(std::atan(lateral / 1250.));
+    return t * t * (3. - 2. * t) * std::clamp(angle, -3., 3.);
+}
 } // namespace
 
 Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), openLimit(room.openYaw) {
@@ -36,6 +59,17 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
     const std::map<std::string, std::string> labels{{"short", "Short straight  /  20 cm"},
                                                     {"long", "Long straight  /  40 cm"},
                                                     {"curve", "Curve  /  45 degrees, R40"},
+                                                    {"curve.tight.90", "Tight curve  /  90 degrees, R20"},
+                                                    {"curve.90", "Quarter curve  /  90 degrees, R40"},
+                                                    {"curve.long.45", "Long curve  /  45 degrees, R60"},
+                                                    {"curve.long.90", "Long curve  /  90 degrees, R60"},
+                                                    {"fork.left", "Small left fork  /  90 degree switch"},
+                                                    {"fork.right", "Small right fork  /  90 degree switch"},
+                                                    {"fork.t", "T junction  /  90 degree fork"},
+                                                    {"fork.y", "Y switch  /  Left or right fork"},
+                                                    {"parallel.left", "Parallel fork  /  Left switch"},
+                                                    {"parallel.right", "Parallel fork  /  Right switch"},
+                                                    {"bridge.rainbow", "Rainbow bridge  /  Train lights"},
                                                     {"left", "Left switch"},
                                                     {"right", "Right switch"},
                                                     {"incline", "Incline"},
@@ -45,6 +79,7 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
                                                     {"bridge", "Bridge"},
                                                     {"station", "Station"},
                                                     {"grand.station", "Grand Central Station"},
+                                                    {"grand.hall", "Grand Central Station  /  Open base"},
                                                     {"city", "City Center  /  Yellow tower crossing"},
                                                     {"half", "Half straight  /  10 cm"},
                                                     {"tower", "Double tower  /  Clock tower"},
@@ -77,8 +112,14 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
                 models[mask] = trackShapes(key, 0, true, mask);
             }
         } else if (def.switchPort >= 0) {
-            branches[key] = trackShapes(key, 1);
-        } else if (hasRaisedVariant(key)) {
+            // State zero on the floor uses the catalogue model.
+            auto& variants = branches[key];
+            const int count = isTee(key) ? 8 : 2;
+            for (int i = 1; i < 2 * count; ++i) {
+                variants.push_back(trackShapes(key, i / 2, i % 2));
+            }
+        } else if (hasRaisedVariant(key) || profile == "crossing" || profile == "crossing.compact" ||
+                   profile == "stop") {
             guarded[key] = trackShapes(key, 0, true);
         }
     }
@@ -88,6 +129,8 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
     add({"car", "Passenger carriage", "trains", vehicleShapes(false), VehicleRole::Carriage});
     add({"express", "Express locomotive", "trains", expressShapes(true), VehicleRole::Engine});
     add({"coach", "Express passenger coach", "trains", expressShapes(false), VehicleRole::Carriage});
+    add({"silver.engine", "Silver streamliner", "trains", silverShapes(true), VehicleRole::Engine});
+    add({"silver.coach", "Silver passenger coach", "trains", silverShapes(false), VehicleRole::Carriage});
     notice("Welcome home     /     Find the low door on the right     /     H  controls");
 }
 
@@ -134,6 +177,10 @@ const Shapes& Sandbox::shapes(const Object& o) const {
             const auto bearings = bridgeBearings(o.key, rails().at(o.key).paths.front().length);
             for (unsigned i = 0; i < bearings.size(); ++i) {
                 const Vec3 foot = o.pose.world({bearings[i], 0, -railRise});
+                if (const auto it = obstructedPiers.find(o.id);
+                    it != obstructedPiers.end() && (it->second & (1u << i))) {
+                    continue;
+                }
                 if (std::none_of(struts.begin(), struts.end(), [&](Pose p) {
                         return std::abs(p.pos.z - foot.z) < .001 &&
                                std::hypot(p.pos.x - foot.x, p.pos.y - foot.y) < 3.5;
@@ -147,8 +194,9 @@ const Shapes& Sandbox::shapes(const Object& o) const {
             return it->second;
         }
     }
-    if (o.branch && branches.count(o.key)) {
-        return branches.at(o.key);
+    const int variant = 2 * o.branch + (o.pose.pos.z >= railRise - .001);
+    if (variant && branches.count(o.key)) {
+        return branches.at(o.key).at(variant - 1);
     }
     return catalogue.at(o.key).shapes;
 }
@@ -159,10 +207,14 @@ Part Sandbox::part(const Object& o) const {
         result.branch = o.branch;
     }
     result.model = o.branch ? o.key + ".branch" : o.key;
+    if (o.branch > 1) {
+        result.model += std::to_string(o.branch);
+    }
     if (o.vehicle()) {
         Object copy = o;
         vehiclePose(copy, result.pitch, graph);
         result.pose = copy.pose;
+        result.roll = o.roll;
         result.moving = true;
     }
     return result;
@@ -203,7 +255,23 @@ void Sandbox::clearHand() {
 }
 void Sandbox::refreshStruts(Id newTrack) {
     struts.clear();
+    obstructedPiers.clear();
     for (auto& [id, o] : state.objects) {
+        // An upper bridge may predate a new fork below it. Clear any bearing
+        // whose integral feet would stand in a lower train's path. Recheck
+        // on layout changes, never per frame or per moving vehicle.
+        if (isBridge(o.key) && !o.stored && !lifted(id) && o.pose.pos.z >= railRise - .001) {
+            const auto bearings = bridgeBearings(o.key, longRun);
+            for (unsigned i = 0; i < bearings.size(); ++i) {
+                for (double y : {-columnOffset, columnOffset}) {
+                    const auto foot = o.pose.world({bearings[i], y, -railRise});
+                    if (placementGraph().nearest(foot, railWidth / 2 + 1.8)) {
+                        obstructedPiers[id] |= 1u << i;
+                        break;
+                    }
+                }
+            }
+        }
         if (!o.stored && o.strut() && !lifted(id)) {
             // A lower line added after its supports turns their openings
             // in the same edit. Loading and undo preserve the original poses.
@@ -242,8 +310,10 @@ void Sandbox::rebuild(Id newTrack) {
         selected = 0;
         watch = 0;
     }
-    if (!state.get(lastTrack)) {
+    if (const auto* track = state.get(lastTrack); !track || !track->rail()) {
         lastTrack = 0;
+    } else if (buildPath >= int(rails().at(track->key).paths.size())) {
+        buildPath = 0;
     }
     if (holding()) {
         project();
@@ -370,6 +440,7 @@ bool Sandbox::storeMany(const std::set<Id>& ids) {
     for (Id id : ids) {
         Object& o = state.objects.at(id);
         o.running = false;
+        o.speedBias = o.roll = 0;
         o.stored = true;
         o.parent = 0;
     }
@@ -399,6 +470,30 @@ Object* Sandbox::engineFor(Id id) {
     return o && o->motor() ? o : nullptr;
 }
 
+bool Sandbox::togglePoints(Id id, int entry) {
+    Object* o = active(id);
+    if (!o || !branches.count(o->key) || entry < 0 || entry > (isTee(o->key) ? 2 : 0)) {
+        return false;
+    }
+    if (occupied(id)) {
+        notice("Wait for the train to clear the switch");
+        return false;
+    }
+    selected = id;
+    checkpoint();
+    o->branch ^= 1 << entry;
+    rebuild();
+    const bool alternate = (o->branch & (1 << entry)) != 0;
+    if (entry) {
+        notice(std::string(entry == 1 ? "Left arm" : "Right arm") + (alternate ? " to stem" : " straight across"));
+    } else if (isTee(o->key) || railProfile(o->key) == "fork.y") {
+        notice(alternate ? "Points set right" : "Points set left");
+    } else {
+        notice(alternate ? "Points set to branch" : "Points set straight");
+    }
+    return true;
+}
+
 bool Sandbox::operate(Id id) {
     if (id == -1) {
         checkpoint();
@@ -416,21 +511,14 @@ bool Sandbox::operate(Id id) {
         return true;
     }
     if (branches.count(o->key)) {
-        if (occupied(id)) {
-            notice("Wait for the train to clear the switch");
-            return false;
-        }
-        checkpoint();
-        o->branch = 1 - o->branch;
-        rebuild();
-        notice(o->branch ? "Points set to branch" : "Points set straight");
-        return true;
+        return togglePoints(id, 0);
     }
     if (o->carriage()) {
         return couple(id);
     }
     if (auto* engine = engineFor(id)) {
         engine->running = !engine->running;
+        engine->speedBias = 0;
         ++edits;
         selected = engine->id;
         notice(engine->running ? "Motor on     /     X  reverse     V  camera" : "Motor stopped");
@@ -476,14 +564,13 @@ bool Sandbox::couple(Id id) {
         if (!graph.advance(behind, -16)) {
             continue;
         }
-        const Vec3 target = graph.sample(behind).pos;
+        const Sample target = graph.sample(behind);
         bool clear = true;
         for (const auto& [vid, v] : state.objects) {
             if (v.stored || !v.motor()) {
                 continue;
             }
-            const Vec3 pos = graph.sample(v.at).pos;
-            if (sameTrainLevel(pos, target) && (pos - target).length() < 14) {
+            if (trainConflict(graph.sample(v.at), target, 14)) {
                 clear = false;
             }
         }
@@ -495,8 +582,8 @@ bool Sandbox::couple(Id id) {
                 continue;
             }
             const Vec3 pos = graph.sample(car.at).pos;
-            const double gap = (pos - target).length();
-            if (sameTrainLevel(pos, target) && gap < best) {
+            const double gap = (pos - target.pos).length();
+            if (sameTrainLevel(pos, target.pos) && gap < best) {
                 best = gap;
                 match = cid;
                 tail = end;
@@ -515,13 +602,12 @@ bool Sandbox::couple(Id id) {
         notice("Place a carriage close behind the locomotive");
         return false;
     }
-    const Vec3 target = graph.sample(seat).pos;
+    const Sample target = graph.sample(seat);
     for (const auto& [vid, v] : state.objects) {
         if (vid == match || v.stored || !v.vehicle()) {
             continue;
         }
-        const Vec3 pos = graph.sample(v.at).pos;
-        if (sameTrainLevel(pos, target) && (pos - target).length() < 14) {
+        if (trainConflict(graph.sample(v.at), target, 14)) {
             notice("No room behind this train");
             return false;
         }
@@ -549,43 +635,62 @@ void Sandbox::animate(double seconds) {
     // together, including when a carriage leads while backing up.
     std::map<Id, Id> next;
     std::vector<const Object*> rollingStock;
-    for (const auto& [id, o] : state.objects) {
+    const double settle = std::exp(-seconds / .12);
+    for (auto& [id, o] : state.objects) {
         if (o.parent) {
             next[o.parent] = id;
         }
         if (!o.stored && o.vehicle()) {
+            o.roll *= settle;
+            if (std::abs(o.roll) < 1e-5) {
+                o.roll = 0;
+            }
             rollingStock.push_back(&o);
         }
     }
-    std::vector<std::pair<Id, Cursor>> positions;
+    struct Move {
+        Object* vehicle;
+        Cursor at;
+        Sample before, after;
+    };
+    std::vector<Move> positions;
     for (auto& [id, motor] : state.objects) {
         if (!motor.running || motor.stored) {
             continue;
         }
-        const double step = motor.speed * seconds;
-        bool ok = true, blocked = false;
+        // Average the grade under the train, weighting the powered car more
+        // heavily. The rear cars can still be climbing as the cab crests.
         positions.clear();
+        double slope = 0, mass = 0;
         for (Id k = id; k; k = next[k]) {
-            const Object& vehicle = state.objects.at(k);
+            Object& vehicle = state.objects.at(k);
+            const auto here = graph.sample(vehicle.at);
+            const double weight = k == id ? 1.5 : 1.;
+            slope += weight * here.tangent.z;
+            mass += weight;
+            positions.push_back({&vehicle, vehicle.at, here, {}});
+        }
+        const double step = trainStep(motor, slope / mass, seconds);
+        bool ok = true, blocked = false;
+        for (auto& move : positions) {
+            const Object& vehicle = *move.vehicle;
             // A reversal on the points must retrace the adjacent car's
             // occupied path even if the points face the other branch.
-            const Id ahead = step > 0 ? vehicle.parent : next[k];
+            const Id ahead = step > 0 ? vehicle.parent : next[vehicle.id];
             const Cursor* guide = ahead ? &state.objects.at(ahead).at : nullptr;
-            Cursor probe = vehicle.at;
-            if (!graph.advance(probe, step, guide)) {
+            if (!graph.advance(move.at, step, guide)) {
                 ok = false;
                 break;
             }
             // Kinematic buffer stop. A separated train can back away immediately.
-            const Vec3 proposed = graph.sample(probe).pos;
+            move.after = graph.sample(move.at);
             for (const auto* other : rollingStock) {
-                if (other->id == k || engineFor(other->id) == &motor) {
+                if (other->id == vehicle.id || engineFor(other->id) == &motor) {
                     continue;
                 }
-                const Vec3 there = graph.sample(other->at).pos;
-                const double gap = (there - proposed).length();
-                if (sameTrainLevel(there, proposed) && gap < 14.5 &&
-                    gap < (there - graph.sample(vehicle.at).pos).length()) {
+                const Sample there = graph.sample(other->at);
+                if (trainConflict(there, move.after) &&
+                    (there.pos - move.after.pos).length() < (there.pos - move.before.pos).length()) {
                     blocked = true;
                     ok = false;
                     break;
@@ -594,14 +699,16 @@ void Sandbox::animate(double seconds) {
             if (blocked) {
                 break;
             }
-            positions.emplace_back(k, probe);
         }
         if (ok) {
-            for (const auto& [k, at] : positions) {
-                state.objects.at(k).at = at;
+            for (const auto& move : positions) {
+                move.vehicle->at = move.at;
+                move.vehicle->roll += (1 - settle) * turnLean(move.before.tangent, move.after.tangent,
+                                                              step / seconds, seconds);
             }
         } else {
             motor.running = false;
+            motor.speedBias = 0;
             notice(blocked ? "Train ahead     /     Stop or reverse"
                            : "End of line     /     X  reverse     T  restart");
         }
@@ -662,9 +769,19 @@ Frame Sandbox::frame(double aspect) const {
     out.revision = revision;
     out.parts.push_back({0, {}, &room.shell});
     out.parts.push_back({-1, {room.hinge, doorYaw}, &room.door, 0, true, true});
+    std::set<Id> litBridges;
     for (const auto& [id, o] : state.objects) {
         if (!o.stored && id != ghost.object.id && !lifted(id)) {
             out.parts.push_back(part(o));
+            // Trigger on either an engine or a coach, once per occupied deck.
+            // The static railway and its shadow map need no revision on entry or exit.
+            if (o.vehicle()) {
+                const Object* track = state.get(o.at.id);
+                if (track && track->key == "bridge.rainbow" && track->id != ghost.object.id &&
+                    !lifted(track->id) && litBridges.insert(track->id).second) {
+                    out.parts.push_back({Part::lightOverlay, track->pose, &rainbowLights(), 0, true, true});
+                }
+            }
         }
     }
     drawGuides(out);

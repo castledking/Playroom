@@ -119,6 +119,29 @@ Bed bedAt(const TrackMesh& mesh, Vec3 point) {
     return bed;
 }
 
+void raisedFinishes() {
+    // Sample the projecting tab. Its colour is unaffected by the points,
+    // elevated centre rack, ties or the blue guardrails.
+    auto color = [](const std::string& key, bool raised) {
+        const auto& def = rails().at(key);
+        const auto& port = def.ports.front();
+        const auto point = port.pos + Vec3{-1.03, -1.31, 0}.rotated(port.yaw + 180);
+        const auto tab = bedAt(trackMesh(def, raised, 0), point);
+        EXPECT(tab.solid());
+        return tab.color;
+    };
+    const auto sand = color("long", false), green = color("long", true), gray = color("gray.long", false);
+    EXPECT(sand != green && sand != gray && green != gray);
+    for (const auto& [key, def] : rails()) {
+        if (!key.starts_with("gray.")) {
+            continue;
+        }
+        variant = key;
+        EXPECT(color(key, false) == gray && color(key, true) == gray);
+        EXPECT(color(railProfile(key), false) == sand && color(railProfile(key), true) == green);
+    }
+}
+
 // Viewed from above, the low end of a green ramp meets a honey straight.
 // In each cutout the visible plastic belongs to the piece across the seam.
 void joinedColors() {
@@ -264,7 +287,7 @@ int main() {
     const auto standard = cap(trackMesh(rails().at("short"), false, 0), {}, {-1, 0, 0});
     for (const auto& [key, def] : rails()) {
         for (bool raised : {false, true}) {
-            for (int branch = 0; branch <= (def.switchPort >= 0 ? 1 : 0); ++branch) {
+            for (int branch = 0; branch <= (isTee(key) ? 7 : def.switchPort >= 0 ? 1 : 0); ++branch) {
                 variant = key + (raised ? " raised" : " base") + (branch ? " branch" : "");
                 const auto mesh = trackMesh(def, raised, branch);
                 triangles(mesh);
@@ -289,6 +312,7 @@ int main() {
         }
     }
     joinedColors();
+    raisedFinishes();
     wheels(false);
     wheels(true);
     std::cout << "Track mesh tests passed\n";

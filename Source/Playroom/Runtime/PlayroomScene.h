@@ -28,6 +28,7 @@ public:
 private:
     UPointLightComponent* Light(FVector Pos, FLinearColor Color, float Power, float Radius, bool bShadows);
     UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> ReadingLamps;
+    UPROPERTY(Transient) TArray<TObjectPtr<UPointLightComponent>> BridgeLamps;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> LampFinish;
     UPROPERTY(Transient) TObjectPtr<UMaterialInterface> LampGlass;
     UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> DeskLamps;

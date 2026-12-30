@@ -87,12 +87,14 @@ To use these toys in another layout, press **Tab** or open the corresponding tot
 
 | Tote | Search | What to try |
 | --- | --- | --- |
-| Structures | **Grand Central** | Right-click to choose either lower platform or the upper line, then press **F** to extend it. |
+| Structures | **Grand Central** | Right-click for **Detach lower tracks** or **Fit all 3 lower tracks**. Each released rail can be picked up or stored separately. Choose **Grand Central Hall** to start with all three bays empty. |
 | Structures | **City Center** | One line passes through the arch between the buildings. The other crosses the plaza. Trains go straight across in either direction. |
-| Track | **Gray** | Three lengths of straight, a curve, left and right switches, two crossings and an end stop. All connect to standard pieces. |
+| Track | **Gray** | Straights, bends, switches, crossings and stops fit the standard sockets. Gray beds stay gray at every height. Sand beds turn green one level up. |
 | Trains | **Express** | Place the locomotive and coaches separately. Press **K** to couple a nearby coach behind the train. |
+| Trains | **Silver** | Couple the Silver streamliner to its matching coach or any other carriage. |
+| Structures | **Rainbow bridge** | The arch and coloured panels light up while any engine or carriage occupies the bridge. |
 
-These are original toy models sized to the Playroom railway. The station clock, steps and baggage chute are scenery.
+These are original toy models sized to the Playroom railway. The station clock, steps, baggage chute and three amber signals are scenery. Trains can pass each other in the three lower bays.
 
 ### Explore Grand Tour
 
@@ -154,6 +156,12 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Save, load, cycle nine slots | F5, F9, square brackets |
 | Restore an autosave | Esc → Autosaves → version |
 
+### Driving a train
+
+Use **+** and **−** to set the cruising speed. The HUD shows that setting when stopped and the actual speed while running. Trains slow down on climbs, gain speed on descents and coast for a few seconds on level track. A long train starts to accelerate as more of its cars come over the crest. **T** stops the train immediately.
+
+Cars stay upright at speeds up to 27 cm/s. Above that, each car leans gently into its own turn. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
+
 ### Editing a group
 
 Ctrl+click each piece to include it. A plain click can also start the selection. Mint outlines and a count show which objects are selected. Press **E** to pick them up together. Aim the first selected piece at an open joint to snap the group, or press **M** for free placement. Rotation and height adjustments keep the pieces together. One undo reverses the whole edit.
@@ -166,14 +174,18 @@ Include the track under each vehicle when copying a train with other objects. Co
 
 Each open end has a rectangular tab and an empty slot. When two tracks snap together, the tabs keep their own colours and the outline marks the joint. When holding a strut, aim at a raised joint. Two arrows point to the seam and the HUD reads **Snapped · Joint**. Existing layouts get these markings automatically.
 
-New curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
+The standard 45° and 90° curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
 
 - Two 45° curves move the line 40 cm forward and 40 cm sideways. A curved incline covers the same ground and finishes 12 cm higher.
 - Four curves reverse direction with 80 cm between track centres. Two long straights span that distance. Eight curves close a circle.
-- The straight route through a switch matches one long. Its branch follows one half straight and a 45° bend in the chosen direction.
+- A tight 90° curve matches the small forks at a 20 cm radius. Long 45° and 90° bends have a 60 cm radius. Use a long bend outside a standard bend for concentric tracks 20 cm apart.
+- **Parallel forks** divide one line into two parallel exits 20 cm apart, matching the outer bays at Grand Central. Search for `parallel` and pick the left or right version.
+- **T junction** has two 90° bends and a straight across the top. Aim at an approach and press **E** to change its points. Right-click to choose any approach or choose where **F** builds.
+- **Y switch** branches 45° left or right. Press **E** to change sides. To convert a station junction, right-click the existing left or right switch and choose **Swap for Y switch**. Then right-click the adjoining 40 cm bridge and choose **Swap for switch**. The game tries both hands and both orientations, preferring the one that joins the most sockets. **Ctrl+Z** undoes each swap.
+- The straight route through a standard switch matches one long. Its branch follows one half straight and a 45° bend in the chosen direction.
 - Click the desired arm of either crossing, then press **F** to extend it. Right-click to choose a line when another piece hides the arm.
 
-Older layouts retain their original geometry. To repair one, open **Tab** and search for `legacy curve` or select an old curve and press **F** to repeat it. **1** always retrieves the new curve. Both radii can share a layout, but swapping a single curve shifts its far socket. Saving writes format 3, so use a separate slot if you still play older builds.
+Older layouts retain their original geometry. To repair one, open **Tab** and search for `legacy curve` or select an old curve and press **F** to repeat it. **1** always retrieves the new curve. All radii can share a layout, but swapping a single curve shifts its far socket. Saving writes format 3, so use a separate slot if you still play older builds.
 
 ### Building on several levels
 
@@ -181,7 +193,7 @@ Use the blue tote for structures or press **Tab** and type a few words in any or
 
 Each layout has **one Double tower, one Mountain and one Mountain incline**. The catalogue shows how many are available. Use **E** to reposition one or **Delete** to return it to storage. The tote, quick keys, catalogue and **F** all draw from the same supply.
 
-- **Turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
+- **Standard turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
 - **Double tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
 - **Upper crossing** has four sockets. Press **2** or **3**, aim at an open track end on the second storey and click. You can build the whole upper line with no struts. For a hidden exit, right-click the tower and press **2** to build across the arch or **3** to build parallel to it. Retrieve a track and press **F** to attach it.
 - **Inclines** climb 12 cm. Search for `curved left` or `curved right` for a climbing quarter turn. Aim at a raised joint and press **X** to preview the descent. Click to place it, then press **F** to keep descending. You can also use **Shift+F** with a fresh incline to connect its high end first. Struts targeting a joint over the phone ledge stack from the shelf. Raised straights and curves gain blue railings automatically.

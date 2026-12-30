@@ -716,13 +716,26 @@ void testMountain() {
     walk(s, 3., 0);
     const auto mid = s.layout().get(motor)->at;
     REQUIRE(mid.id == find(s, "incline.mountain") && s.network().sample(mid).pos.z > railRise);
-    walk(s, 4., 0);
-    REQUIRE(!s.layout().get(motor)->running && s.layout().get(motor)->at.id == find(s, "mountain"));
+    // Torque limits the climb. Measure both trips to their end stops instead
+    // of assuming they take the same time and distance per frame.
+    auto untilStopped = [&] {
+        int frames = 0;
+        while (s.layout().get(motor)->running) {
+            REQUIRE(frames < 900);
+            s.tick(1. / 60);
+            ++frames;
+        }
+        return frames;
+    };
+    const int uphill = 180 + untilStopped();
+    REQUIRE(s.layout().get(motor)->at.id == find(s, "mountain"));
     REQUIRE(std::abs(s.network().sample(s.layout().get(motor)->at).pos.z - mountainRise) < .001);
     s.press("x");
     s.press("t");
-    walk(s, 7., 0);
-    REQUIRE(!s.layout().get(motor)->running && s.layout().get(motor)->at.distance < .5);
+    const int downhill = untilStopped();
+    REQUIRE(downhill > 0 && downhill < uphill);
+    REQUIRE(s.layout().get(motor)->at.id == find(s, "incline.mountain"));
+    REQUIRE(s.layout().get(motor)->at.distance < .75);
     Sandbox reverse;
     walk(reverse, 1.2);
     lookAt(reverse, {260, 340, 0});

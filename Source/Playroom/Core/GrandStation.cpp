@@ -22,7 +22,7 @@ struct Model {
     }
 };
 
-// Platform noses sit outside the two through tracks. The left flight has
+// Platform noses sit outside the three through tracks. The left flight has
 // steps and the right has a smooth baggage chute with a yellow bin.
 void stairs(Model& m, double side) {
     const double y = side * 16.65;
@@ -59,38 +59,33 @@ void stairs(Model& m, double side) {
     }
 }
 
+// Yellow signal boxes project from the front beam, one above each lower line.
+// Keep the visors, lenses and mountings above the locomotive clearance plane.
+void platformSignal(Model& m, double y) {
+    constexpr double z = railRise;
+    m.box({11.05, y, z}, {2.54, 4.68, 2.12}, yellow, true);
+    m.box({10.86, y, z - .88}, {2.47, 4.34, .39}, orange);
+    m.box({10.48, y, z + .95}, {3.05, 4.36, .44}, yellow);
+    m.box({9.7, y, z}, {.27, 3.52, 1.64}, brass);
+    m.box({9.49, y, z}, {.19, 3.12, 1.38}, navy);
+    m.disk({9.31, y, z}, 1.53, .36, orange, 90);
+    m.disk({9.06, y, z}, 1.19, .23, 0xffdd92, 90);
+}
+
 void concourse(Model& m) {
-    // A continuous girder under the transverse track leaves both portals open.
+    // Span all three lines with a continuous overhead girder. All supports
+    // sit outside the outer rails, leaving an unobstructed central route.
     constexpr double girder = railRise - trainClearance - .1;
     m.box({21.25, 0, railRise - girder / 2}, {18.5, 36.9, girder}, stone, true);
-    m.box({18, 0, 5.45}, {8.6, 3.6, 10.9}, brick, true);
-    m.box({8, 0, .94}, {11.8, 8.75, 1.88}, stone, true);
-    m.box({8, 0, 1.94}, {11.84, 8.86, .2}, ivory);
+    m.box({31.45, 0, 11.48}, {11.24, 35.76, 1.2}, brick, true);
+    m.box({31.45, 0, 12.03}, {11.44, 36.21, .52}, stone);
     for (double side : {-1., 1.}) {
         stairs(m, side);
-        m.box({8, side * 3.94, 2.06}, {11.7, .43, .1}, yellow);
         m.box({19.8, side * 16.67, 5.43}, {1.86, 2.55, 10.86}, brass, true);
         m.box({19.8, side * 16.67, .46}, {2.58, 3.13, .92}, yellow);
-        m.box({13.95, side * 4, 5.46}, {1.7, 1.84, 10.92}, stone, true);
-        m.box({14, side * 4, 9.87}, {1.9, 2.08, 1.96}, ivory);
-        // Indicator placards above the tunnels.
-        m.box({11.84, side * halfRun, 11.5}, {.52, 3.7, 1.25}, brass);
-        m.box({11.53, side * halfRun, 11.5}, {.17, 2.92, .79}, navy);
-        for (double dy : {-.6, .6}) {
-            m.disk({11.4, side * halfRun + dy, 11.5}, .44, .19, dy < 0 ? yellow : ivory, 90);
-        }
     }
-    // Glazed ticket desk and a bench on the island platform.
-    m.box({13.4, 0, 5.4}, {1.3, 6, 6.8}, brick, true);
-    m.box({12.7, 0, 6.33}, {.5, 5.1, 3.48}, ivory);
-    m.box({12.39, 0, 6.33}, {.27, 4.51, 2.93}, pane);
-    m.box({12.21, 0, 6.33}, {.25, .31, 2.93}, stone);
-    m.box({11.98, 0, 4.61}, {1.9, 5.6, .48}, cobalt);
-    m.box({12.64, 0, 8.52}, {2.65, 6.6, .48}, copper);
-    m.box({5.93, 0, 3.38}, {4.75, 1.86, .54}, cobalt);
-    m.box({5.93, -.83, 4.24}, {4.75, .32, 2.1}, blue);
-    for (double x : {4.2, 7.66}) {
-        m.box({x, 0, 2.59}, {.57, 1.7, 1.16}, navy);
+    for (double y : {-halfRun, 0., halfRun}) {
+        platformSignal(m, y);
     }
     // Open balustrade along the boarding edge, between the two flights.
     m.box({12.32, 0, 14.34}, {.65, 29.25, .64}, ivory);
@@ -100,15 +95,11 @@ void concourse(Model& m) {
 }
 
 void hall(Model& m, double side) {
-    // The pair of brick lift halls straddle the two rear exits.
+    // The two lift halls share a single open portal below.
     const double y = side * 11.42;
-    for (double post : {3.9, 16.65}) {
-        m.box({31.45, side * post, 5.44}, {10.6, 2.17, 10.88}, brick, true);
-        m.box({31.45, side * post, .63}, {11.32, 2.5, 1.26}, darkBrick);
-        m.box({31.45, side * post, 10.44}, {11.11, 2.45, .86}, darkBrick);
-    }
-    m.box({31.45, side * 10.33, 11.48}, {11.24, 15.1, 1.2}, brick, true);
-    m.box({31.45, side * 10.33, 12.03}, {11.44, 15.55, .52}, stone);
+    m.box({31.45, side * 16.65, 5.44}, {10.6, 2.17, 10.88}, brick, true);
+    m.box({31.45, side * 16.65, .63}, {11.32, 2.5, 1.26}, darkBrick);
+    m.box({31.45, side * 16.65, 10.44}, {11.11, 2.45, .86}, darkBrick);
     m.box({32.6, y, 17.76}, {8.7, 12.62, 11.07}, brick, true);
     m.box({32.6, y, 23}, {9.4, 13.35, .8}, darkBrick);
     // A pair of barrel roofs with raised copper seams.
