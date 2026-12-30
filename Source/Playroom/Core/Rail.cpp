@@ -4,11 +4,13 @@ namespace play {
 namespace {
 constexpr double seam = 0.001; // centimetres and degrees
 constexpr double oldRadius = 38.;
-constexpr const char* grayProfiles[]{"half",          "short",          "long",          "curve",
-                                     "left",          "right",          "crossing",      "crossing.compact",
-                                     "stop",          "curve.90",       "curve.long.45", "curve.long.90",
-                                     "fork.left",     "fork.right",     "fork.t",        "fork.y",
-                                     "parallel.left", "parallel.right", "curve.tight.90", "fork.three"};
+constexpr const char* grayProfiles[]{"half",          "short",           "long",           "curve",
+                                     "left",          "right",           "crossing",       "crossing.compact",
+                                     "stop",          "curve.90",        "curve.long.45",  "curve.long.90",
+                                     "fork.left",     "fork.right",      "fork.t",         "fork.y",
+                                     "parallel.left", "parallel.right",  "curve.tight.90", "fork.three",
+                                     "metric.short",  "metric.standard", "metric.extra",   "metric.curve",
+                                     "metric.jumbo"};
 bool changedFamily(const std::string& key) {
     return key == "curve" || key == "left" || key == "right" || key == "hill.curve" || key == "incline.left" ||
            key == "incline.right" || key == "incline.mountain";
@@ -17,7 +19,7 @@ bool finiteVector(Vec3 p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
 bool compatible(const Port& a, const Port& b) {
-    return a.type == b.type && std::abs(std::remainder(a.yaw - b.yaw + 180., 360.)) <= seam;
+    return a.type != "capped" && a.type == b.type && std::abs(std::remainder(a.yaw - b.yaw + 180., 360.)) <= seam;
 }
 bool permits(const Path& path, int direction) {
     return path.traffic == Traffic::Both ||
@@ -34,8 +36,7 @@ RailDef straight(const std::string& key, double run, double rise = 0) {
 void appendBend(RailDef& result, double sweep, double rise, double lead, double radius) {
     const int exit = int(result.ports.size());
     auto path = Path::turn(0, exit, {}, 0, sweep, rise, lead, radius);
-    result.ports.push_back(
-        {path.sample(path.length).pos, sweep, result.key == "incline.mountain" ? "summit" : "standard"});
+    result.ports.push_back({path.sample(path.length).pos, sweep, "standard"});
     result.paths.push_back(path);
 }
 RailDef bend(const std::string& key, double sweep, double rise = 0, double radius = curveRadius) {
@@ -100,7 +101,7 @@ RailDef oldClimb(const std::string& key, double angle, double rise) {
     const Vec3 end{oldRadius * std::sin(rad(std::abs(angle))), side * oldRadius * (1 - std::cos(rad(angle))),
                    rise};
     return {key,
-            {{{}, 180}, {end, angle, key == "incline.mountain" ? "summit" : "standard"}},
+            {{{}, 180}, {end, angle, "standard"}},
             {{0, 1, {}, {handle, 0, 0}, end - Vec3{handle, 0, 0}.rotated(angle), end}}};
 }
 
@@ -163,7 +164,9 @@ Path Path::turn(int from, int to, Vec3 start, double heading, double sweep, doub
         !std::isfinite(rise) || !std::isfinite(lead) || lead < 0 || !std::isfinite(radius) || radius <= 0) {
         return path;
     }
-    path.controls[0] = start;
+    // A circular path uses a single origin. Keep the unused cubic handles
+    // there too so a height offset translates the entire control array.
+    path.controls.fill(start);
     path.heading = heading;
     path.sweep = sweep;
     path.rise = rise;
@@ -261,7 +264,7 @@ std::map<std::string, RailDef>& registry() {
         add(bend("incline.right", 2 * curveDegrees, railRise));
         add(bend("incline.mountain", 4 * curveDegrees, mountainRise));
         add({"mountain",
-             {{{0, 0, mountainRise}, 180, "summit"}},
+             {{{0, 0, mountainRise}, 180}},
              {line(0, -1, {0, 0, mountainRise}, {24, 0, mountainRise})},
              -1,
              8});
@@ -300,8 +303,14 @@ std::map<std::string, RailDef>& registry() {
         // Open portals use ordinary movable rails. Keep all original indices on
         // the bundled station until the player releases its two platform lines.
         add({"grand.hall", {{e, -90}, {f, 90}}, {line(0, 1, e, f)}});
-        // A tower contributes only the upper diamond. Any line under it is independent.
-        add(compactCrossing("tower", railRise));
+        // Retain the middle diamond's original path and socket indices for saves.
+        // The ground arch still spans an independent line.
+        RailDef tower = compactCrossing("tower", railRise);
+        const Vec3 topA{towerHalfSpan, -towerHalfSpan, towerTop}, topB{towerHalfSpan, towerHalfSpan, towerTop};
+        tower.ports.push_back({topA, -90});
+        tower.ports.push_back({topB, 90});
+        tower.paths.push_back(line(4, 5, topA, topB));
+        add(std::move(tower));
         add(compactCrossing("crossing.compact", 0));
         add(overpass("hill.straight"));
         add(overpass("hill.curve"));
@@ -312,6 +321,43 @@ std::map<std::string, RailDef>& registry() {
             add(std::move(def));
         }
         add({"stop", {{{}, 180}}, {line(0, -1, {}, {12, 0, 0})}, -1, 8});
+        add(straight("metric.short", metric::module));
+        add(straight("metric.standard", metric::straight));
+        add(straight("metric.extra", metric::extra));
+        add(bend("metric.curve", 90, 0, metric::standardRadius));
+        add(bend("metric.jumbo", 90, 0, metric::jumboRadius));
+        add(straight("metric.incline", metric::run, metric::rise));
+        add(bend("metric.left", -90, metric::rise, metric::jumboRadius));
+        add(bend("metric.right", 90, metric::rise, metric::jumboRadius));
+        // Each horizontal route stays rigid. Its elevation changes without
+        // disturbing the platform centres, path indices or arc distances.
+        for (const auto* key : {"tower", "hill.curve", "hill.straight", "grand.station", "grand.hall", "bridge",
+                                "bridge.red", "bridge.blue", "bridge.rainbow"}) {
+            RailDef copy = result.at(key);
+            copy.key = "metric." + copy.key;
+            for (auto& path : copy.paths) {
+                path.offsetHeight(path.sample(0).pos.z * (metric::verticalScale - 1));
+            }
+            for (auto& port : copy.ports) {
+                port.pos.z *= metric::verticalScale;
+            }
+            add(std::move(copy));
+        }
+        // The flat tongue starts under the independent arch. A three-quarter
+        // turn returns over it at one riser. Both poses share the same origin.
+        for (bool capped : {false, true}) {
+            RailDef curl{capped ? "alpine.end" : "alpine.curl", {{{}, 180, capped ? "capped" : "standard"}}, {}};
+            appendBend(curl, -270, metric::rise, halfRun + metric::jumboRadius, metric::jumboRadius);
+            add(std::move(curl));
+        }
+        const Vec3 lip{halfRun, -metric::jumboRadius, metric::rise}, crown{halfRun, halfRun, metric::rise};
+        add({"alpine.hill", {{lip, -90}, {crown, 90}}, {line(0, 1, lip, crown)}});
+        // The mountain is scenery. Any standard rail can use its summit shelf.
+        // The short approach follows the hill, the direct ramps start on the floor.
+        add(straight("alpine.approach", metric::rampRun, metric::rise));
+        add(straight("alpine.ramp", metric::rampRun, metric::summit));
+        add(straight("mountain.ramp", metric::rampRun, mountainRise));
+        add({"mountain.stop", {{{}, 180}}, {line(0, -1, {}, {24, 0, 0})}, -1, 8});
         for (const char* profile : grayProfiles) {
             auto gray = result.at(profile);
             gray.key = "gray." + gray.key;
@@ -353,9 +399,10 @@ int routeAt(const RailDef& def, int entry, int branch) {
 }
 
 bool registerRail(RailDef def) {
-    if (!identifier(def.key) || def.key.starts_with("bin.") || builtInVehicle(def.key) || def.key == "support" ||
-        def.key == "strut" || def.ports.empty() || def.ports.size() > 64 || def.paths.empty() ||
-        def.paths.size() > 64 || def.switchPort < -1 || def.switchPort >= static_cast<int>(def.ports.size()) ||
+    if (!identifier(def.key) || def.key.starts_with("bin.") || builtInVehicle(def.key) || isStrut(def.key) ||
+        mountainBase(def.key) || def.key == "alpine.crate" || def.ports.empty() || def.ports.size() > 64 ||
+        def.paths.empty() || def.paths.size() > 64 || def.switchPort < -1 ||
+        def.switchPort >= static_cast<int>(def.ports.size()) ||
         (def.switchPort >= 0 && def.paths.size() != (isTee(def.key) || isThreeWay(def.key) ? 3 : 2)) ||
         !(def.bufferLength >= 0 && def.bufferLength <= 100)) {
         return false;
@@ -481,15 +528,21 @@ Graph::Node::Node(const Piece& part, const RailDef& definition)
         high.z = std::max(high.z, building.top);
         strips.push_back(building);
     };
-    if (def->key == "tower") {
+    const double scale = levelHeight(def->key) / railRise;
+    if (isTower(def->key)) {
         const double h = towerHalfSpan;
         // Only the two walls reach the floor. A curved bed can sweep through
         // the opening while its train still clears the underside of the deck.
-        reserve(h - archHalfDepth, h + archHalfDepth, -h, -archHalfWidth, 0, towerHeight);
-        reserve(h - archHalfDepth, h + archHalfDepth, archHalfWidth, h, 0, towerHeight);
-        reserve(0, 2 * h, -h, h, railRise - .74, towerHeight);
+        reserve(h - archHalfDepth, h + archHalfDepth, -h, -archHalfWidth, 0, towerHeight * scale);
+        reserve(h - archHalfDepth, h + archHalfDepth, archHalfWidth, h, 0, towerHeight * scale);
+        reserve(0, 2 * h, -h, h, (railRise - .74) * scale, towerHeight * scale);
     } else if (tunnelHill(def->key)) {
         reserve(0, shortRun, -shortRun / 2, shortRun / 2, 0, 24);
+    } else if (def->key == "alpine.hill") {
+        // Leave the lower passage open, including for the curl's floor tongue.
+        reserve(4, 16, -20, -halfRun, 0, metric::rise);
+        reserve(0, shortRun, -halfRun, -archHalfWidth, 0, 16);
+        reserve(0, shortRun, archHalfWidth, halfRun, 0, 16);
     } else if (def->key == "mountain") {
         reserve(0, 36, -12, 22, 0, 60);
     } else if (def->key == "city") {
@@ -497,7 +550,7 @@ Graph::Node::Node(const Piece& part, const RailDef& definition)
     } else if (grandStation(def->key)) {
         reserve(2, 38, -18.5, -14.75, 0, 31.2);
         reserve(2, 38, 14.75, 18.5, 0, 31.2);
-        reserve(2, 38, -14.75, 14.75, railRise - 1.15, 31.2);
+        reserve(2, 38, -14.75, 14.75, (railRise - 1.15) * scale, 31.2 * scale);
     } else if (def->key == "station") {
         // The platform extends to the sockets, but its canopy ends inboard.
         // Keep the opposite side free for a parallel line.
@@ -507,7 +560,7 @@ Graph::Node::Node(const Piece& part, const RailDef& definition)
         // Match the two deck edges and individual posts in Toys.cpp. Never
         // reserve the optional piers underneath or the channel between posts.
         const bool suspended = isSuspension(def->key);
-        if (def->key == "bridge.rainbow") {
+        if (mouldKey(def->key) == "bridge.rainbow") {
             reserve(longRun / 2 - 1.225, longRun / 2 + 1.225, -railWidth / 2, railWidth / 2, railRise, 18.5);
         }
         const auto ends = bridgeBearings(def->key, longRun);
@@ -621,7 +674,7 @@ std::set<Id> Graph::connected(std::vector<Id> seeds) const {
 
 Snap Graph::inspect(const Piece& part, const RailDef& def) const {
     Snap result{part.pose};
-    if (part.pose.pos.z < -seam || (part.key == "tower" && part.pose.pos.z > seam)) {
+    if (part.pose.pos.z < -seam || (floorStructure(part.key) && part.pose.pos.z > seam)) {
         return result;
     }
     const Node candidate(part, def);
@@ -690,7 +743,7 @@ std::optional<Port> Graph::aimedPort(Vec3 origin, Vec3 direction, double range, 
 Snap Graph::snap(const Piece& candidate, double radius) const {
     auto def = rails().find(candidate.key);
     if (def == rails().end() || !finiteVector(candidate.pose.pos) || !std::isfinite(candidate.pose.yaw) ||
-        (candidate.key == "tower" && std::abs(candidate.pose.pos.z) > seam)) {
+        (floorStructure(candidate.key) && std::abs(candidate.pose.pos.z) > seam)) {
         return {candidate.pose};
     }
     struct Option {
@@ -706,14 +759,15 @@ Snap Graph::snap(const Piece& candidate, double radius) const {
                     continue;
                 }
                 for (const Socket& socket : node.sockets) {
-                    if ((socket.neighbor && socket.neighbor != candidate.id) || port.type != socket.port.type) {
+                    if ((socket.neighbor && socket.neighbor != candidate.id) || port.type == "capped" ||
+                        port.type != socket.port.type) {
                         continue;
                     }
                     // A floor piece under the arch must not jump up to the deck,
                     // nor may a tower sink or rise to match a different level.
                     const double dz = std::abs(socket.port.pos.z - target.z);
-                    if (dz >= railRise - seam ||
-                        ((candidate.key == "tower" || node.piece.key == "tower") && dz > seam)) {
+                    if (dz >= metric::rise - seam ||
+                        ((floorStructure(candidate.key) || floorStructure(node.piece.key)) && dz > seam)) {
                         continue;
                     }
                     const double distance = (socket.port.pos - target).length();
@@ -789,6 +843,9 @@ std::optional<Cursor> Graph::nearest(Vec3 point, double radius) const {
                 const Sample p = path.sample(nearestDistance);
                 nearestDistance = std::clamp(nearestDistance + (target - p.pos).dot(p.tangent), 0., path.length);
             }
+            if (node.def->key == "alpine.end") {
+                nearestDistance = std::max(curlBuffer, nearestDistance);
+            }
             const double error = (path.sample(nearestDistance).pos - target).length();
             // Switch routes coincide throughout the lead. Honour the
             // selected points there, but keep a trailing leg selectable.
@@ -822,12 +879,13 @@ bool Graph::advance(Cursor& at, double distance, const Cursor* guide) const {
         if (!permits(path, direction)) {
             return false;
         }
-        const double available = direction > 0 ? path.length - at.distance : at.distance;
+        const double start = node->def->key == "alpine.end" ? curlBuffer : 0.;
+        const double available = direction > 0 ? path.length - at.distance : at.distance - start;
         if (remaining <= available) {
             at.distance = std::clamp(at.distance + direction * remaining, 0., path.length);
             return true;
         }
-        at.distance = direction > 0 ? path.length : 0.;
+        at.distance = direction > 0 ? path.length : start;
         remaining -= available;
         traveled += available;
         const int exitPort = direction > 0 ? path.to : path.from;

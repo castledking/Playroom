@@ -297,7 +297,7 @@ std::optional<Layout> decodeLayout(const std::vector<uint8_t>& bytes,
             return {};
         }
         o.role = item->second.role;
-        if (o.key == "tower" && !o.stored) {
+        if (floorStructure(o.key) && !o.stored) {
             if (o.pose.pos.z < -.001 || (format != 1 && o.pose.pos.z > .001)) {
                 return {};
             }

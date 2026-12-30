@@ -23,7 +23,7 @@ bool matches(const std::string& text, const std::string& query) {
 // The hit may be the roof or a platform rather than the track surface.
 int routeAt(const Object& piece, Vec3 hit) {
     const auto local = piece.pose.local(hit);
-    if (piece.key == "grand.hall") {
+    if (mouldKey(piece.key) == "grand.hall") {
         return 0;
     }
     if (isTee(piece.key)) {
@@ -35,11 +35,14 @@ int routeAt(const Object& piece, Vec3 hit) {
         }
         return std::abs(local.y) <= railWidth / 2 ? 0 : local.y < 0 ? 1 : 2;
     }
-    if (piece.key == "grand.station") {
-        return local.z >= railRise - 1.1 ? 2 : (local.y > 0 ? 1 : 0);
+    if (mouldKey(piece.key) == "grand.station") {
+        return local.z >= levelHeight(piece.key) - 1.1 ? 2 : (local.y > 0 ? 1 : 0);
+    }
+    if (isTower(piece.key) && local.z >= 2 * levelHeight(piece.key) - 1.1) {
+        return 2;
     }
     if (tunnelHill(piece.key)) {
-        return local.z >= railRise - 1.1 ? 1 : 0;
+        return local.z >= levelHeight(piece.key) - 1.1 ? 1 : 0;
     }
     if (piece.key == "city" || railProfile(piece.key) == "crossing") {
         const double x = piece.key == "city" ? cityCrossingX : longRun / 2;
@@ -48,6 +51,12 @@ int routeAt(const Object& piece, Vec3 hit) {
     return std::abs(local.x - towerHalfSpan) > std::abs(local.y) ? 1 : 0;
 }
 std::string actionName(const Object& o) {
+    if (alpineCurl(o.key)) {
+        return o.key == "alpine.end" ? "Open track connector" : "Close with end stop";
+    }
+    if (o.key == "alpine.tray") {
+        return "Take cargo crate";
+    }
     if (o.bin()) {
         return "Browse toys";
     }
@@ -103,7 +112,18 @@ void Sandbox::refreshOptions() {
             const bool legacy = std::any_of(state.objects.begin(), state.objects.end(), [](const auto& pair) {
                 return railFamily(pair.second.key) != pair.second.key;
             });
+            const bool classic = classicHeights();
             for (const auto& [key, item] : catalogue) {
+                // Internal states and retired moulds stay loadable in saved rooms.
+                if (key == "mountain" || key == "alpine.tray" || key == "alpine.empty" || key == "alpine.curl" ||
+                    key == "alpine.crate") {
+                    continue;
+                }
+                if (!classic && !mountainRamp(key) && levelHeight(key) == railRise &&
+                    (isBridge(key) || isIncline(key) || isTower(key) || tunnelHill(key) || grandStation(key) ||
+                     key == "support" || key == "strut")) {
+                    continue;
+                }
                 const bool roomItem = item.category != "track" && item.category != "trains" &&
                                       item.category != "structures";
                 if ((!legacy && railFamily(key) != key) ||
@@ -158,6 +178,9 @@ void Sandbox::refreshOptions() {
             } else {
                 options.push_back({primary, "use"});
             }
+            if (o->key == "alpine.truck") {
+                options.push_back({"Take cargo crate", "cargo"});
+            }
             if (o->motor()) {
                 options.push_back({"Reverse direction", "x"});
                 options.push_back({"Couple or release last car", "k"});
@@ -182,20 +205,21 @@ void Sandbox::refreshOptions() {
                 options.push_back({"Build from left curve", "path", 0});
                 options.push_back({"Build from right curve", "path", 1});
                 options.push_back({"Build across junction", "path", 2});
-            } else if (o->key == "tower") {
-                options.push_back({"Upper track across arch", "path", 0});
-                options.push_back({"Upper track along arch", "path", 1});
+            } else if (isTower(o->key)) {
+                options.push_back({"Middle track across arch", "path", 0});
+                options.push_back({"Middle track along arch", "path", 1});
+                options.push_back({"Build from top arch", "path", 2});
             } else if (tunnelHill(o->key)) {
                 options.push_back({"Build from lower track", "path", 0});
                 options.push_back({"Build from upper track", "path", 1});
             } else if (grandStation(o->key)) {
-                if (o->key == "grand.station") {
+                if (mouldKey(o->key) == "grand.station") {
                     options.push_back({"Build from platform 1", "path", 0});
                     options.push_back({"Build from platform 2", "path", 1});
                     options.push_back({"Detach lower tracks", "detach"});
                 }
                 options.push_back({"Fit all 3 lower tracks", "fit"});
-                options.push_back({"Build from upper track", "path", o->key == "grand.station" ? 2 : 0});
+                options.push_back({"Build from upper track", "path", mouldKey(o->key) == "grand.station" ? 2 : 0});
             } else if (o->key == "city") {
                 options.push_back({"Build through the arch", "path", 0});
                 options.push_back({"Build across the plaza", "path", 1});
@@ -203,6 +227,11 @@ void Sandbox::refreshOptions() {
                 const int across = railProfile(o->key) == "crossing" ? 1 : 0;
                 options.push_back({"Build across crossing", "path", across});
                 options.push_back({"Build along crossing", "path", 1 - across});
+            } else if (mountainBase(o->key)) {
+                options.push_back({"Add green end stop", "extend"});
+                options.push_back({"Fit mountain ramp", "approach"});
+            } else if (o->key == "mountain") {
+                options.push_back({"Detach summit track", "summit"});
             } else if (o->rail()) {
                 options.push_back({"Extend this track", "extend"});
             }
@@ -248,6 +277,8 @@ void Sandbox::choose(int index) {
         } else {
             operate(selected);
         }
+    } else if (choice.action == "cargo") {
+        takeCargo(selected);
     } else if (choice.action == "points") {
         togglePoints(selected, choice.id);
     } else if (choice.action == "route" && o && isThreeWay(o->key)) {
@@ -264,9 +295,11 @@ void Sandbox::choose(int index) {
         store(selected);
     } else if (choice.action == "path" && o) {
         selectPath(*o, choice.id);
-    } else if (choice.action == "extend") {
+    } else if (choice.action == "summit") {
+        releaseSummit(selected);
+    } else if (choice.action == "extend" || choice.action == "approach") {
         lastTrack = selected;
-        extend();
+        extend(choice.action == "approach");
     } else if (choice.action == "browse") {
         menu(Panel::Catalogue);
     } else if (choice.action == "library") {
@@ -457,13 +490,18 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     if (key.size() == 1 && key[0] >= '0' && key[0] <= '9') {
         static const char* quick[] = {"bridge.blue", "curve", "short", "long",  "engine",
                                       "car",         "half",  "tower", "strut", "bridge.red"};
-        retrieve(quick[key[0] - '0']);
+        const int slot = key[0] - '0';
+        const bool raised = slot == 0 || slot >= 7;
+        const auto* support = state.get(selected);
+        const bool onPlatform = slot == 8 && support && support->strut() && levelHeight(support->key) != railRise;
+        retrieve(raised && (onPlatform || !classicHeights()) ? std::string("metric.") + quick[slot] : quick[slot]);
         return;
     }
     if (holding()) {
         if (key == "lmb" || key == "enter") {
             const auto held = ghost.object;
-            const bool repeat = shift && paste.empty() && !held.id && !catalogue.at(held.key).onePerLayout;
+            const bool repeat =
+                shift && !cargoSource && paste.empty() && !held.id && !catalogue.at(held.key).onePerLayout;
             const double angle = spin, distance = reach, height = raise;
             const bool snap = magnet, reverse = flipped;
             if (place() && repeat && retrieve(held.key)) {
@@ -496,9 +534,8 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
             magnet = !magnet;
         }
         if (key == "q" || key == "r") {
-            spin = std::remainder(spin + (key == "q" ? -1 : 1) *
-                                             (ghost.object.vehicle() && paste.empty() ? 180. : (shift ? 1. : 15.)),
-                                  360.);
+            const double turn = ghost.object.vehicle() ? 180. : (shift ? 1. : 15.);
+            spin = std::remainder(spin + (key == "q" ? -turn : turn), 360.);
         }
         if (key == "wheelup" || key == "wheeldown") {
             reach = std::clamp(reach + (key == "wheelup" ? 1 : -1) * (shift ? 1. : 12.), -280., 280.);
@@ -516,7 +553,11 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
             nudge.y += step;
         }
         if (key == "pageup" || key == "pagedown") {
-            raise = std::clamp(raise + (key == "pageup" ? 1 : -1) * (shift ? 1. : railRise), -200., 200.);
+            const auto& held = ghost.object;
+            const bool classic =
+                (!held.rail() && !held.strut()) || (levelHeight(held.key) == railRise && classicHeights());
+            const double stepZ = shift ? 1. : (classic ? railRise : metric::rise);
+            raise = std::clamp(raise + (key == "pageup" ? stepZ : -stepZ), -200., 200.);
         }
         if (key == "home") {
             reach = raise = 0;
@@ -555,14 +596,16 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
         if (key == "lmb" && aim > 0) {
             pivot = aim;
         }
-        if (const auto* o = state.get(aim); o && o->rail()) {
+        if (const auto* o = state.get(aim); o && (o->rail() || mountainBase(o->key))) {
             lastTrack = aim;
             if (selectablePaths(o->key)) {
                 selectPath(*o, routeAt(*o, hit.pos));
             }
         }
         if (key == "e" || aim == -1) {
-            if (const auto* o = state.get(aim); o && isTee(o->key)) {
+            if (const auto* o = state.get(aim); o && o->vehicle()) {
+                retrieve(o->key, aim);
+            } else if (o && isTee(o->key)) {
                 const auto& ports = rails().at(o->key).ports;
                 const auto local = o->pose.local(hit.pos);
                 const auto nearest =

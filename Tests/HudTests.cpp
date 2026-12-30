@@ -1,6 +1,7 @@
 #include "GameMenu.h"
 #include "ItemIcon.h"
 #include "Sandbox.h"
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <set>
@@ -77,7 +78,8 @@ void physicalTotes(double aspect) {
                 }
             }
             REQUIRE(count > 0 && count <= 9);
-            if (category == "structures" && !page) {
+            if (std::any_of(frame.controls.begin(), frame.controls.end(),
+                            [](const auto& control) { return control.action == UiAction::Next; })) {
                 point(s, region(frame, UiAction::Next), aspect);
                 continue;
             }
@@ -96,7 +98,12 @@ void physicalTotes(double aspect) {
             REQUIRE(seen.contains("engine") && seen.contains("car"));
             REQUIRE(seen.contains("silver.engine") && seen.contains("silver.coach"));
         } else {
-            REQUIRE(seen.contains("tower") && seen.contains("bridge.blue") && seen.contains("strut"));
+            REQUIRE(seen.contains("metric.tower") && seen.contains("metric.bridge.blue") &&
+                    seen.contains("metric.strut"));
+            REQUIRE(seen.contains("alpine.end") && seen.contains("alpine.hill") && seen.contains("alpine.lodge"));
+            REQUIRE(seen.contains("incline.mountain") && !seen.contains("alpine.curl"));
+            REQUIRE(seen.contains("mountain.base") && seen.contains("mountain.stop"));
+            REQUIRE(seen.contains("alpine.ramp") && seen.contains("metric.plinth"));
         }
     }
     REQUIRE(s.save() == original);
@@ -169,7 +176,7 @@ void filtersAndStorage() {
     for (char c : std::string("truss")) {
         s.press(std::string(1, c));
     }
-    REQUIRE(iconAt(s.frame(wide), 0).key == "bridge");
+    REQUIRE(iconAt(s.frame(wide), 0).key == "metric.bridge");
     const auto match = s.frame(wide);
     const auto card = region(match, UiAction::Choose, 0);
     const auto footer =
@@ -218,7 +225,7 @@ void renderCatalogue() {
         }
         point(s, *next);
     }
-    REQUIRE(rendered.contains("legacy.curve") && rendered.contains("tower") && rendered.contains("engine"));
+    REQUIRE(rendered.contains("legacy.curve") && rendered.contains("metric.tower") && rendered.contains("engine"));
     REQUIRE(rendered.contains("desk") && rendered.contains("bin.track"));
     std::cout << "Verified alpha coverage for " << rendered.size() << " catalogue icons\n";
 }
@@ -246,7 +253,7 @@ void repeatPlacement() {
     REQUIRE(s.preview().object.key == "short" && !s.preview().object.id);
     lookAt(s, {325, 410, 0});
     REQUIRE(s.preview().valid);
-    REQUIRE(s.preview().object.pose.yaw == 15 && s.preview().object.pose.pos.z == railRise);
+    REQUIRE(s.preview().object.pose.yaw == 15 && s.preview().object.pose.pos.z == metric::rise);
     s.press("lmb");
     REQUIRE(s.preview().object.key.empty() && s.layout().objects.size() == start + 2);
 

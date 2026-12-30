@@ -120,6 +120,14 @@ Bed bedAt(const TrackMesh& mesh, Vec3 point) {
 }
 
 void raisedFinishes() {
+    // The top tunnel is a straight, not the second arm of the middle crossing.
+    // Probe its centre bed away from the rack, ties and the triangle diagonal.
+    for (const char* key : {"tower", "metric.tower"}) {
+        variant = key;
+        const auto tower = trackMesh(rails().at(key), false, 0);
+        EXPECT(bedAt(tower, {towerHalfSpan + 1.4, .95, 2 * levelHeight(key)}).solid());
+    }
+
     // Sample the projecting tab. Its colour is unaffected by the points,
     // elevated centre rack, ties or the blue guardrails.
     auto color = [](const std::string& key, bool raised) {
@@ -237,7 +245,8 @@ void guardPosts(const RailDef& def, const TrackMesh& mesh, bool raised) {
     const bool straight = close(lateralRun, 0);
     int posts = 0;
     for (const Shape& post : trackShapes(def.key, 0, raised)) {
-        if (post.trackProxy || post.size.z < 2) {
+        // The spiral ramp also carries cylindrical piers and a wide stop block.
+        if (post.trackProxy || post.form != Form::Box || post.size.y > 2 || post.size.z < 2) {
             continue;
         }
         ++posts;
@@ -296,7 +305,7 @@ int main() {
                     const Vec3 outward = Vec3{1, 0, 0}.rotated(port.yaw);
                     const auto end = cap(mesh, port.pos, outward);
                     EXPECT(close(end.bed, standard.bed) && close(end.rail, standard.rail));
-                    connector(mesh, port.pos, outward * -1, true, guarded);
+                    connector(mesh, port.pos, outward * -1, port.type != "capped", guarded);
                 }
                 for (const auto& path : def.paths) {
                     if (path.to < 0) {

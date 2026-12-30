@@ -7,6 +7,8 @@
 
 namespace play {
 
+inline constexpr double couplingDistance = 16.; // cm along the rail between vehicle centres
+
 // Vertically separated trains can pass at a grade-separated crossing.
 inline bool sameTrainLevel(Vec3 a, Vec3 b) {
     return std::abs(a.z - b.z) < 9.;
@@ -48,9 +50,13 @@ struct Object {
     bool carriage() const { return role == VehicleRole::Carriage; }
     bool vehicle() const { return role != VehicleRole::None; }
     bool rail() const { return rails().count(key) != 0; }
-    bool strut() const { return key == "strut" || key == "support"; }
+    bool strut() const { return isStrut(key); }
     bool bin() const { return key.starts_with("bin."); }
 };
+
+inline Pose summitPose(const Object& mountain) {
+    return {mountain.pose.world({0, 0, summitHeight(mountain.key)}), mountain.pose.yaw};
+}
 
 struct Layout {
     std::map<Id, Object> objects;
@@ -84,6 +90,8 @@ struct Proposal {
     bool alignedToTrack = false;
     bool seated = false;
     std::optional<Pose> joint;
+    std::optional<Pose> platform; // A matching foot included in this strut placement.
+    int seatOffset = 0;           // signed car positions from the picked vehicle in a train snapshot
 };
 
 // All edits go through this session, shared by the UE pawn, HUD and automation.
@@ -125,7 +133,9 @@ class Sandbox {
     bool extend(bool flip = false);
     bool store(Id id);
     bool operate(Id id);
+    bool takeCargo(Id id);
     bool togglePoints(Id id, int entry);
+    bool releaseSummit(Id id);
     bool releasePlatforms(Id id, bool fitAll);
     bool swapTurnout(Id id);
     bool couple(Id id);
@@ -168,6 +178,11 @@ class Sandbox {
     int watch = 0, saveSlot = 1;
     bool sessionOnly = false;
     Proposal ghost;
+    std::string heldStrut; // Restore the chosen mould when the pointer leaves a divider.
+    Id cargoSource = 0, cargoDestination = 0;
+    bool classicHeights() const;
+    bool aimCargo(const Hit& hit);
+    bool deliverCargo(const Object& crate);
     std::set<Id> marked;
     Id pivot = 0; // Last plain click or first object in a multi-selection.
     std::map<std::string, Shapes> outlines;
@@ -191,6 +206,8 @@ class Sandbox {
     bool copySelection();
     void beginPaste();
     void projectPaste(Vec3 target, std::optional<Pose> aligned);
+    void projectTrain(const std::vector<Proposal>& source, Vec3 target);
+    void separateVehicles(const std::set<Id>& moved);
     bool commitPaste();
     bool storeMany(const std::set<Id>& ids);
     double spin = 0, raise = 0, reach = 0;
@@ -229,6 +246,7 @@ class Sandbox {
     Hit trace(Vec3 start, Vec3 direction, Id skip = 0, bool surface = false, bool ignoreStruts = false) const;
     void project();
     Proposal propose(Object candidate, bool exact) const;
+    Proposal proposeVehicle(Object candidate, Cursor seat) const;
     bool commit(Proposal placement);
     bool occupied(Id track) const;
     bool setPoints(Object& piece, int branch, int entry = 0);

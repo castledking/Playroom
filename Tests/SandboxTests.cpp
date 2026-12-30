@@ -170,7 +170,7 @@ void testFurnitureAndEditing() {
     REQUIRE((s.preview().object.pose.pos - gridPoint).length() > 1);
     s.press("home");
     s.press("pageup");
-    REQUIRE(s.preview().object.pose.pos.z == 12);
+    REQUIRE(s.preview().object.pose.pos.z == metric::rise);
     s.press("pagedown");
     REQUIRE(s.place());
     Id rail = find(s, "short");
@@ -207,13 +207,13 @@ void testTowerRoutes() {
     s.press("g");
     lookAt(s, {240, 265, 0});
     s.press("7");
-    REQUIRE(s.preview().object.key == "tower" && s.place());
-    const Object tower = *s.layout().get(find(s, "tower"));
-    REQUIRE(tower.pose.pos.z == 0 && !find(s, "strut"));
+    REQUIRE(s.preview().object.key == "metric.tower" && s.place());
+    const Object tower = *s.layout().get(find(s, "metric.tower"));
+    REQUIRE(tower.pose.pos.z == 0 && !find(s, "metric.strut") && !find(s, "strut"));
     REQUIRE(!s.network().nearest({240, 265, 0}, 5));
     // The two continuous ground walls rest directly on the floor. Check the
-    // train envelope through the arch and along both axes of the upper deck.
-    const auto art = trackShapes("tower", 0);
+    // train envelope through both arches and along both axes of the middle deck.
+    const auto art = trackShapes(tower.key, 0);
     int walls = 0;
     for (const auto& part : art) {
         if (part.center.z < 2) {
@@ -223,21 +223,24 @@ void testTowerRoutes() {
             continue;
         }
         const double bottom = part.center.z - part.size.z / 2, top = bottom + part.size.z;
-        if (bottom < 10.4 && top > 1.5) {
+        if (bottom < trainClearance && top > railTop) {
             REQUIRE(std::abs(part.center.y) - part.size.y / 2 >= 4);
-            if (bottom <= .001 && part.size.x >= 13 && top >= 11) {
+            if (bottom <= .001 && part.size.x >= 13 && top >= metric::rise - .001) {
                 ++walls;
             }
         }
-        if (bottom < railRise + 10.4 && top > railRise + 1.5) {
+        if (bottom < metric::rise + trainClearance && top > metric::rise + railTop) {
             REQUIRE(std::abs(part.center.y) - part.size.y / 2 >= 4);
             REQUIRE(std::abs(part.center.x - 10) - part.size.x / 2 >= 4);
         }
+        if (bottom < metric::summit + trainClearance && top > metric::summit + railTop) {
+            REQUIRE(std::abs(part.center.x - towerHalfSpan) - part.size.x / 2 >= railWidth / 2);
+        }
     }
     REQUIRE(walls == 2);
-    // The menu offers only the two elevated routes.
+    // All three routes can be extended from either end through the menu.
     const auto& def = rails().at(tower.key);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         for (int end : {1, 0}) {
             lookAt(s, tower.pose.world({10, 0, 40}));
             REQUIRE(s.focus().id == tower.id);
@@ -252,7 +255,26 @@ void testTowerRoutes() {
         }
     }
     Sandbox loaded;
-    REQUIRE(s.network().links().size() == 4 && loaded.load(s.save()) && loaded.save() == s.save());
+    REQUIRE(s.network().links().size() == 6 && loaded.load(s.save()) && loaded.save() == s.save());
+
+    // F can also seat a held tower under a two-strut-high exit. Clicking
+    // the clock selects the through line directly beneath it.
+    Sandbox high;
+    walk(high, 1.2);
+    lookAt(high, {240, 265, 0});
+    REQUIRE(high.retrieve("metric.standard"));
+    high.press("pageup");
+    high.press("pageup");
+    REQUIRE(high.place());
+    high.press("7");
+    REQUIRE(high.preview().object.key == "metric.tower" && high.extend());
+    const Object top = *high.layout().get(find(high, "metric.tower"));
+    REQUIRE(std::abs(top.pose.pos.z) < .001 && high.network().links().size() == 1);
+    lookAt(high, top.pose.world({towerHalfSpan, 0, metric::summit + 19 * metric::verticalScale}));
+    REQUIRE(high.focus().id == top.id);
+    high.press("lmb");
+    REQUIRE(high.extend() && high.network().links().size() == 2);
+    REQUIRE(std::abs(high.layout().objects.rbegin()->second.pose.pos.z - metric::summit) < .001);
 }
 
 void testCrossingRoutes() {
@@ -300,6 +322,7 @@ void testTowerPlacement() {
         const auto original = s.layout().get(road)->pose;
         const auto& path = rails().at(key).paths.front();
         s.press("7");
+        REQUIRE(s.preview().object.key == "metric.tower");
         for (double fraction : {.09, .37, .5, .82, .99}) {
             const Sample target = s.network().sample({road, 0, fraction * path.length, 1});
             lookAt(s, target.pos);
@@ -313,7 +336,7 @@ void testTowerPlacement() {
         REQUIRE(!s.preview().valid && !s.place());
         s.press("home");
         REQUIRE(s.place());
-        const Id building = find(s, "tower");
+        const Id building = find(s, "metric.tower");
         REQUIRE(s.network().links().empty() && s.layout().get(building)->pose.pos.z == 0);
         REQUIRE(s.store(building));
         REQUIRE((s.layout().get(road)->pose.pos - original.pos).length() < .001);
@@ -332,7 +355,7 @@ void testTowerPlacement() {
     s.press("7");
     REQUIRE(s.preview().valid && s.preview().alignedToTrack && s.place());
     REQUIRE(s.network().links().size() == 1);
-    const auto tower = *s.layout().get(find(s, "tower"));
+    const auto tower = *s.layout().get(find(s, "metric.tower"));
     REQUIRE((tower.pose.world({towerHalfSpan, 0, 0}) - Vec3{255, 265, 0}).length() < .001);
     REQUIRE(s.store(tower.id) && s.network().links().size() == 1);
 
@@ -346,18 +369,18 @@ void testTowerPlacement() {
     REQUIRE(empty.network().links().empty());
 }
 
-void testAimAtRaisedTrack() {
+void testAimAtRaisedTrack(const std::string& towerKey) {
     for (double yaw : {0., 37.}) {
         Sandbox s;
         const Pose tower{{230, 265, 0}, yaw};
         Layout layout;
-        layout.objects.emplace(1, Object{1, "tower", tower});
+        layout.objects.emplace(1, Object{1, towerKey, tower});
         layout.objects.emplace(2, Object{2, "long", {tower.world({-10, 0, 0}), yaw}});
         REQUIRE(s.load(encodeLayout(layout, layout.network())));
         walk(s, 1.2);
         s.press("g");
         int index = 0;
-        for (const auto& port : rails().at("tower").ports) {
+        for (const auto& port : rails().at(towerKey).ports) {
             const Vec3 socket = tower.world(port.pos);
             lookAt(s, socket + Vec3{0, 0, 1});
             s.press(index % 2 ? "3" : "2");
@@ -370,13 +393,15 @@ void testAimAtRaisedTrack() {
             }));
             ++index;
         }
-        REQUIRE(s.network().links().size() == 4 && !find(s, "strut") && !find(s, "support"));
+        REQUIRE(s.network().links().size() == 6);
+        REQUIRE(!find(s, "strut") && !find(s, "support") && !find(s, "metric.strut") &&
+                !find(s, "metric.support"));
         const auto& last = s.layout().objects.rbegin()->second;
         const auto next = last.pose.world(rails().at(last.key).ports[1].pos);
         lookAt(s, next);
         s.press("2");
         REQUIRE((s.preview().object.pose.pos - next).length() < .001 && s.place());
-        REQUIRE(s.network().links().size() == 5);
+        REQUIRE(s.network().links().size() == 7);
         Sandbox loaded;
         REQUIRE(loaded.load(s.save()) && loaded.save() == s.save());
     }
@@ -419,6 +444,9 @@ void testHillAndTurnoutPieces() {
     REQUIRE(fresh.load(s.save()) && fresh.save() == s.save());
     fresh.press("7");
     REQUIRE(fresh.preview().object.key == "tower");
+    fresh.press("2");
+    fresh.press("pageup");
+    REQUIRE(fresh.preview().object.pose.pos.z == railRise);
 }
 
 void testStrutJointPreview() {
@@ -461,6 +489,63 @@ void testStrutJointPreview() {
     REQUIRE(s.place() && s.network().links().size() == 2);
     s.undo();
     REQUIRE(s.save() == placed);
+}
+
+void testSummitStruts() {
+    const auto setup = [](Sandbox& s, double z, bool obstructed = false) {
+        Layout layout;
+        layout.objects.emplace(1, Object{1, "long", {{220, 300, z}}});
+        layout.objects.emplace(2, Object{2, "long", {{260, 300, z}}});
+        if (obstructed) {
+            layout.objects.emplace(3, Object{3, "long", {{240, 300, 0}}});
+        }
+        layout.next = int(layout.objects.size()) + 1;
+        REQUIRE(s.load(encodeLayout(layout, layout.network())));
+        s.enterBuildView({{200, 300, z + 61}, 0, -45, 90});
+        s.press("8");
+        REQUIRE(s.preview().joint && (s.preview().joint->pos - Vec3{260, 300, z}).length() < .001);
+    };
+    Sandbox s;
+    setup(s, mountainRise);
+    const auto original = s.save();
+    const auto& p = s.preview();
+    REQUIRE(p.valid && p.platform && p.object.key == "metric.strut");
+    REQUIRE((p.object.pose.pos - Vec3{260, 300, metric::plinth}).length() < .001);
+    const auto frame = s.frame(16. / 9);
+    REQUIRE(std::count_if(frame.parts.begin(), frame.parts.end(), [](auto& part) { return part.id == -2; }) == 2);
+    s.press("m");
+    REQUIRE(!p.joint && !p.platform && p.object.key == "strut");
+    s.press("m");
+    REQUIRE(p.platform);
+    s.press("escape");
+    REQUIRE(s.save() == original);
+    s.press("8");
+    REQUIRE(s.place() && find(s, "metric.plinth") && find(s, "metric.strut"));
+    const auto first = s.save();
+    s.undo();
+    REQUIRE(s.save() == original);
+    s.undo(true);
+    REQUIRE(s.save() == first);
+    s.press("8");
+    REQUIRE(p.valid && !p.platform && p.object.key == "metric.strut");
+    REQUIRE(s.place() && s.extend());
+    REQUIRE(s.layout().objects.size() == 6);
+    const auto& top = s.layout().objects.rbegin()->second;
+    REQUIRE((top.pose.world({0, 0, metric::rise}) - Vec3{260, 300, mountainRise}).length() < .001);
+    Sandbox reloaded;
+    REQUIRE(reloaded.load(s.save()) && reloaded.save() == s.save());
+    REQUIRE(reloaded.network().links().size() == 1);
+
+    Sandbox blocked;
+    setup(blocked, mountainRise, true);
+    REQUIRE(blocked.preview().platform && !blocked.preview().valid && !blocked.place());
+    REQUIRE(blocked.layout().objects.size() == 3);
+    for (double z : {metric::summit, 2 * railRise, 3 * metric::rise}) {
+        Sandbox normal;
+        setup(normal, z);
+        REQUIRE(!normal.preview().platform && normal.place());
+        REQUIRE(!find(normal, "metric.plinth") && normal.layout().objects.size() == 3);
+    }
 }
 
 void testStrutsAndBridges() {
@@ -521,11 +606,19 @@ void testStrutsAndBridges() {
 }
 
 void testBridgeOnTrestles() {
-    for (const auto& key : {"bridge", "bridge.red", "bridge.blue"}) {
+    for (const std::string key :
+         {"bridge", "bridge.red", "bridge.blue", "metric.bridge", "metric.bridge.red", "metric.bridge.blue"}) {
+        const double rise = levelHeight(key);
+        const std::string strut = rise == metric::rise ? "metric.strut" : "strut";
         Sandbox s;
         walk(s, 1.2);
         lookAt(s, {245, 265, 0});
-        REQUIRE(s.retrieve(key) && s.preview().valid && s.preview().object.pose.pos.z == railRise);
+        if (key == "metric.bridge.red") {
+            s.press("9");
+        } else {
+            REQUIRE(s.retrieve(key));
+        }
+        REQUIRE(s.preview().object.key == key && s.preview().valid && s.preview().object.pose.pos.z == rise);
         auto countFeet = [](const Shapes& shapes, double base) {
             int feet = 0;
             for (const auto& shape : shapes) {
@@ -537,42 +630,42 @@ void testBridgeOnTrestles() {
             }
             return feet;
         };
-        REQUIRE(countFeet(*s.frame(1.6).parts.back().shapes, -railRise) == 4);
-        REQUIRE(s.place() && !find(s, "strut"));
-        REQUIRE(countFeet(*s.frame(1.6).parts.back().shapes, -railRise) == 4);
+        REQUIRE(countFeet(*s.frame(1.6).parts.back().shapes, -rise) == 4);
+        REQUIRE(s.place() && !find(s, strut));
+        REQUIRE(countFeet(*s.frame(1.6).parts.back().shapes, -rise) == 4);
         // A pre-existing loose support replaces just that pair of feet.
         Layout old = s.layout();
         const Pose span = old.get(find(s, key))->pose;
         const auto x = bridgeBearings(key, 40).front();
         const Id loose = old.next++;
-        old.objects.emplace(loose, Object{loose, "strut", {span.world({x, 0, -railRise}), span.yaw}});
+        old.objects.emplace(loose, Object{loose, strut, {span.world({x, 0, -rise}), span.yaw}});
         Sandbox legacy;
         REQUIRE(legacy.load(encodeLayout(old, old.network())));
         const auto frame = legacy.frame(1.6);
-        REQUIRE(countFeet(*frame.parts[frame.parts.size() - 2].shapes, -railRise) == 2);
+        REQUIRE(countFeet(*frame.parts[frame.parts.size() - 2].shapes, -rise) == 2);
         REQUIRE(legacy.store(loose));
-        REQUIRE(countFeet(*legacy.frame(1.6).parts.back().shapes, -railRise) == 4);
+        REQUIRE(countFeet(*legacy.frame(1.6).parts.back().shapes, -rise) == 4);
         s.undo();
-        s.press("8");
+        REQUIRE(s.retrieve(strut));
         s.press("r");
         REQUIRE(s.place());
         REQUIRE(countFeet(*s.frame(1.6).parts.back().shapes, 0) == 2);
-        const auto first = *s.layout().get(find(s, "strut"));
-        lookAt(s, first.pose.world({0, 0, railRise}));
+        const auto first = *s.layout().get(find(s, strut));
+        lookAt(s, first.pose.world({0, 0, rise}));
         REQUIRE(s.retrieve(key) && s.preview().valid && s.place());
         const auto bridge = *s.layout().get(find(s, key));
         const auto bearings = bridgeBearings(key, 40);
-        REQUIRE(bridge.pose.pos.z == 2 * railRise && bridge.pose.yaw == first.pose.yaw);
-        REQUIRE((bridge.pose.world({bearings[0], 0, -2 * railRise}) - first.pose.pos).length() < .001);
-        lookAt(s, bridge.pose.world({bearings[1], columnOffset, -railRise}));
-        s.press("8");
+        REQUIRE(bridge.pose.pos.z == 2 * rise && bridge.pose.yaw == first.pose.yaw);
+        REQUIRE((bridge.pose.world({bearings[0], 0, -2 * rise}) - first.pose.pos).length() < .001);
+        lookAt(s, bridge.pose.world({bearings[1], columnOffset, -rise}));
+        REQUIRE(s.retrieve(strut));
         REQUIRE(s.preview().valid && s.place());
         const Object& second = s.layout().objects.rbegin()->second;
-        REQUIRE((bridge.pose.world({bearings[1], 0, -2 * railRise}) - second.pose.pos).length() < .001);
+        REQUIRE((bridge.pose.world({bearings[1], 0, -2 * rise}) - second.pose.pos).length() < .001);
         REQUIRE(second.pose.yaw == first.pose.yaw);
         REQUIRE(!s.extend());
         REQUIRE(s.store(first.id));
-        REQUIRE(s.layout().get(bridge.id)->pose.pos.z == 2 * railRise);
+        REQUIRE(s.layout().get(bridge.id)->pose.pos.z == 2 * rise);
         s.undo();
         Sandbox loaded;
         REQUIRE(loaded.load(s.save()) && loaded.save() == s.save());
@@ -582,19 +675,21 @@ void testBridgeOnTrestles() {
     walk(stacked, 1.2);
     lookAt(stacked, {245, 265, 0});
     stacked.press("8");
-    REQUIRE(stacked.place() && stacked.extend());
-    const auto seat = stacked.layout().objects.rbegin()->second.pose.world({0, 0, railRise});
+    REQUIRE(stacked.preview().object.key == "metric.strut" && stacked.place() && stacked.extend());
+    const auto seat = stacked.layout().objects.rbegin()->second.pose.world({0, 0, metric::rise});
     stacked.press("0");
-    REQUIRE(stacked.extend(true));
-    const auto& high = stacked.layout().get(find(stacked, "bridge.blue"))->pose;
-    REQUIRE(high.pos.z == 3 * railRise && std::abs(high.yaw) == 180);
-    REQUIRE((high.world({suspensionInset, 0, -railRise}) - seat).length() < .001);
+    REQUIRE(stacked.preview().object.key == "metric.bridge.blue" && stacked.extend(true));
+    const auto& high = stacked.layout().get(find(stacked, "metric.bridge.blue"))->pose;
+    REQUIRE(std::abs(high.pos.z - 3 * metric::rise) < .001 && std::abs(high.yaw) == 180);
+    REQUIRE((high.world({suspensionInset, 0, -metric::rise}) - seat).length() < .001);
 }
 
 void testOpenStrutPassage() {
-    for (const auto& key : {"strut", "support"}) {
-        for (const auto& shape : key == std::string("strut") ? strutShapes() : supportShapes()) {
-            if (shape.solid && shape.center.z - shape.size.z / 2 < 10.75) {
+    for (const auto& key : {"metric.strut", "metric.support"}) {
+        Sandbox parts;
+        REQUIRE(parts.retrieve(key));
+        for (const auto& shape : *parts.frame(1.6).parts.back().shapes) {
+            if (shape.solid && shape.center.z - shape.size.z / 2 < trainClearance) {
                 REQUIRE(std::abs(shape.center.y) - shape.size.y / 2 > railWidth / 2);
             }
         }
@@ -619,7 +714,7 @@ void testOpenStrutPassage() {
             s.press("2");
             s.press("pageup");
             REQUIRE(s.place() && s.extend());
-            lookAt(s, joint + Vec3{0, 0, railRise});
+            lookAt(s, joint + Vec3{0, 0, metric::rise});
             REQUIRE(s.retrieve(key) && s.place());
             const Id support = find(s, key);
             if (!lowerFirst) {
@@ -708,7 +803,13 @@ void testMountain() {
     }
     REQUIRE(s.preview().object.key == "incline.mountain" && s.place());
     REQUIRE(s.extend());
-    REQUIRE(find(s, "mountain") && s.network().links().size() == 1);
+    const Object base = s.layout().objects.rbegin()->second;
+    REQUIRE(base.key == "mountain.base" && !base.rail() && base.pose.pos.z == 0);
+    REQUIRE(s.network().links().empty() && !s.network().valid({base.id}));
+    REQUIRE(s.extend());
+    const Id stop = find(s, "mountain.stop");
+    REQUIRE(stop && s.network().links().size() == 1);
+    REQUIRE((s.network().sample({stop}).pos - base.pose.world({0, 0, mountainRise})).length() < .001);
     s.press("4");
     REQUIRE(s.place());
     const Id motor = find(s, "engine");
@@ -730,7 +831,7 @@ void testMountain() {
         return frames;
     };
     const int uphill = untilStopped();
-    REQUIRE(s.layout().get(motor)->at.id == find(s, "mountain"));
+    REQUIRE(s.layout().get(motor)->at.id == stop);
     REQUIRE(std::abs(s.network().sample(s.layout().get(motor)->at).pos.z - mountainRise) < .001);
     s.press("x");
     s.press("t");
@@ -738,11 +839,74 @@ void testMountain() {
     REQUIRE(downhill > 0 && downhill < uphill);
     REQUIRE(s.layout().get(motor)->at.id == find(s, "incline.mountain"));
     REQUIRE(s.layout().get(motor)->at.distance < .75);
-    Sandbox reverse;
-    walk(reverse, 1.2);
-    lookAt(reverse, {260, 340, 0});
-    REQUIRE(reverse.retrieve("mountain") && reverse.place() && reverse.extend());
-    REQUIRE(find(reverse, "incline.mountain") && reverse.network().links().size() == 1);
+}
+
+void testBareMountain() {
+    for (const std::string key : {"mountain.base", "alpine.lodge"}) {
+        Sandbox s;
+        walk(s, 1.2);
+        lookAt(s, {260, 340, 0});
+        REQUIRE(s.retrieve(key));
+        s.press("pageup");
+        REQUIRE(!s.preview().valid && !s.place());
+        s.press("home");
+        REQUIRE(s.place());
+        const Object base = s.layout().objects.rbegin()->second;
+        REQUIRE(!base.rail() && base.pose.pos.z == 0);
+        const double height = key == "mountain.base" ? mountainRise : metric::summit;
+        REQUIRE(!s.network().nearest(base.pose.world({12, 0, height}), .01));
+        const auto bare = s.save();
+        REQUIRE(s.retrieve("long") && s.extend());
+        const Id rail = find(s, "long");
+        REQUIRE(rail && !find(s, "mountain.stop"));
+        REQUIRE((s.network().sample({rail, 0, 25}).pos - base.pose.world({25, 0, height})).length() < .001);
+        s.undo();
+        REQUIRE(s.save() == bare);
+    }
+
+    Sandbox s;
+    walk(s, 1.2);
+    lookAt(s, {225, 285, 0});
+    REQUIRE(s.retrieve("mountain.ramp") && s.place() && s.extend());
+    const Object base = s.layout().objects.rbegin()->second;
+    REQUIRE(base.key == "mountain.base" && !base.rail());
+    REQUIRE(s.retrieve("long") && s.extend());
+    REQUIRE(s.network().links().size() == 1);
+    Cursor train{find(s, "mountain.ramp")};
+    REQUIRE(s.network().advance(train, rails().at("mountain.ramp").paths.front().length + 25));
+    REQUIRE(train.id == find(s, "long"));
+    REQUIRE((s.network().sample(train).pos - base.pose.world({25, 0, mountainRise})).length() < .001);
+}
+
+void testLegacyMountain() {
+    // Both historic curve radii must reload with the train still on the integrated track.
+    for (const auto& key : {"incline.mountain", "legacy.incline.mountain"}) {
+        Layout saved;
+        const Pose origin{{240, 260, 0}, 0};
+        const Vec3 socket = origin.world(rails().at(key).ports.at(1).pos);
+        const Pose base{{socket.x, socket.y, 0}, 180};
+        saved.objects.emplace(1, Object{1, key, origin});
+        saved.objects.emplace(2, Object{2, "mountain", base});
+        Object train{3, "engine"};
+        train.at = {2, 0, 12, -1};
+        saved.objects.emplace(3, train);
+        Sandbox s;
+        REQUIRE(s.load(encodeLayout(saved, saved.network())));
+        REQUIRE(s.network().links().size() == 1 && s.layout().get(2)->key == "mountain");
+        Cursor cursor = s.layout().get(3)->at;
+        REQUIRE((s.network().sample(cursor).pos - base.world({12, 0, mountainRise})).length() < .001);
+        REQUIRE(s.network().advance(cursor, 20) && cursor.id == 1);
+        const auto integrated = s.save();
+        REQUIRE(s.releaseSummit(2));
+        REQUIRE(find(s, "mountain.base") && find(s, "mountain.stop") == 2);
+        const auto split = s.save();
+        s.undo();
+        REQUIRE(s.save() == integrated);
+        REQUIRE(s.load(split) && s.network().links().size() == 1);
+        const auto& restored = s.layout().get(3)->at;
+        REQUIRE(restored.id == find(s, "mountain.stop") && restored.facing == -1);
+        REQUIRE((s.network().sample(restored).pos - base.world({12, 0, mountainRise})).length() < .001);
+    }
 }
 } // namespace
 
@@ -753,14 +917,18 @@ int main() {
     testTowerRoutes();
     testCrossingRoutes();
     testTowerPlacement();
-    testAimAtRaisedTrack();
+    testAimAtRaisedTrack("tower");
+    testAimAtRaisedTrack("metric.tower");
     testHillAndTurnoutPieces();
     testStrutJointPreview();
+    testSummitStruts();
     testStrutsAndBridges();
     testBridgeOnTrestles();
     testOpenStrutPassage();
     testHillsAndGuardrails();
     testMountain();
+    testBareMountain();
+    testLegacyMountain();
     testLargeRoom();
     std::cout << "Playroom integration tests passed\n";
 }

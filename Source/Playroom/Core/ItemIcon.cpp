@@ -30,13 +30,19 @@ View viewFor(const std::string& key) {
     if (key == "incline.mountain") {
         return {-19, 58};
     }
-    if (key == "tower" || key == "mountain") {
+    if (alpineLodge(key) || key == "alpine.hill") {
+        return {-126, 18};
+    }
+    if (alpineCurl(key)) {
+        return {-137, 45};
+    }
+    if (isTower(key) || key == "mountain" || key == "mountain.base") {
         return {125, 14};
     }
     if (key == "station" || key == "chair" || key == "phone") {
         return {-112, 26};
     }
-    if (key == "strut" || key == "support" || tunnelHill(key) || key == "tv" || key == "futon" || key == "crate") {
+    if (isStrut(key) || tunnelHill(key) || key == "tv" || key == "futon" || key == "crate") {
         return {153, 24};
     }
     if (builtInVehicle(key)) {
@@ -256,7 +262,7 @@ ItemIcon renderItemIcon(const std::string& key, const Shapes& shapes, int size) 
     };
     if (isBridge(key)) {
         append(trackShapes(key, 0, true));
-        if (key == "bridge.rainbow") {
+        if (mouldKey(key) == "bridge.rainbow") {
             append(rainbowLights());
         }
     } else {

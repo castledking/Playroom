@@ -135,9 +135,9 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
         Pawn->Tick(1.f / 60);
         return Placed;
     };
-    if (!CheckQuickPiece(EKeys::Six, "half") || !CheckQuickPiece(EKeys::Seven, "tower") ||
-        !CheckQuickPiece(EKeys::Eight, "strut") || !CheckQuickPiece(EKeys::Nine, "bridge.red") ||
-        !CheckQuickPiece(EKeys::Zero, "bridge.blue"))
+    if (!CheckQuickPiece(EKeys::Six, "half") || !CheckQuickPiece(EKeys::Seven, "metric.tower") ||
+        !CheckQuickPiece(EKeys::Eight, "metric.strut") || !CheckQuickPiece(EKeys::Nine, "metric.bridge.red") ||
+        !CheckQuickPiece(EKeys::Zero, "metric.bridge.blue"))
     {
         return false;
     }
@@ -159,41 +159,42 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
                         !Parts.empty() && Parts.back().model == Model);
     };
     const auto Original = Pawn->GetPlayroomFrame().camera;
-    if (!Place(EKeys::Seven, "tower"))
+    if (!Place(EKeys::Seven, "metric.tower"))
     {
         return false;
     }
-    const auto Upper = Parts.back().pose.world({20, 0, play::railRise});
-    AimAt(Upper);
+    const auto Middle = Parts.back().pose.world({2 * play::towerHalfSpan, 0, play::metric::rise});
+    AimAt(Middle);
     if (!Place(EKeys::Two, "short"))
     {
         return false;
     }
-    TestTrue(TEXT("Straight attached to upper exit without a strut"), (Parts.back().pose.pos - Upper).length() < .001);
+    TestTrue(TEXT("Straight attached to middle exit without a strut"),
+             (Parts.back().pose.pos - Middle).length() < .001);
     Pawn->UndoEdit();
     Pawn->UndoEdit();
     AimAt({115, 150, 0});
-    if (!Place(EKeys::Eight, "strut"))
+    if (!Place(EKeys::Eight, "metric.strut"))
     {
         return false;
     }
     const auto Near = Parts.back().pose.pos;
-    AimAt(Near + play::Vec3{0, 0, play::railRise});
-    if (!Place(EKeys::Nine, "bridge.red"))
+    AimAt(Near + play::Vec3{0, 0, play::metric::rise});
+    if (!Place(EKeys::Nine, "metric.bridge.red"))
     {
         return false;
     }
     const auto Span = Parts.back().pose;
     TestTrue(TEXT("Bridge legs seated on trestle"),
-             (Span.world({play::suspensionInset, 0, -2 * play::railRise}) - Near).length() < .001);
-    const auto Far = Span.world({40 - play::suspensionInset, 0, -play::railRise});
+             (Span.world({play::suspensionInset, 0, -2 * play::metric::rise}) - Near).length() < .001);
+    const auto Far = Span.world({play::longRun - play::suspensionInset, 0, -play::metric::rise});
     AimAt(Far);
-    if (!Place(EKeys::Eight, "strut"))
+    if (!Place(EKeys::Eight, "metric.strut"))
     {
         return false;
     }
     TestTrue(TEXT("Second trestle slid beneath far feet"),
-             (Parts.back().pose.world({0, 0, play::railRise}) - Far).length() < .001);
+             (Parts.back().pose.world({0, 0, play::metric::rise}) - Far).length() < .001);
     Pawn->UndoEdit();
     Pawn->UndoEdit();
     Pawn->UndoEdit();

@@ -154,17 +154,17 @@ void extendLandmark(const std::string& key, const std::string& query, const std:
             const auto* track = game.layout().get(next);
             EXPECT(track && track->key == (key == "city" ? "gray.short" : "short"));
             EXPECT((track->pose.pos - landmark.pose.world(def.ports[end].pos)).length() < 1e-6);
-            EXPECT(std::abs(track->pose.pos.z - (i == 2 ? railRise : 0.)) < 1e-6);
+            EXPECT(std::abs(track->pose.pos.z - (i == 2 ? levelHeight(key) : 0.)) < 1e-6);
         }
     }
-    if (key == "grand.station") {
+    if (grandStation(key)) {
         const auto stationId = landmark.id;
         aim(game, landmark.pose.world({20, 0, 16}));
         contextAction(game, "Fit all 3 lower tracks");
-        EXPECT(game.layout().get(stationId)->key == "grand.hall");
+        EXPECT(game.layout().get(stationId)->key == "metric.grand.hall");
         EXPECT(game.network().links().size() == 6);
         game.undo();
-        EXPECT(game.layout().get(stationId)->key == "grand.station");
+        EXPECT(game.layout().get(stationId)->key == key);
     }
     const auto bytes = game.save();
     Sandbox restored;
@@ -295,7 +295,7 @@ int main() {
     clearances("city", 44.);
     clearances("grand.station", 31.2);
     extendLandmark("city", "city center", {"Build through the arch", "Build across the plaza"});
-    extendLandmark("grand.station", "grand central",
+    extendLandmark("metric.grand.station", "grand central",
                    {"Build from platform 1", "Build from platform 2", "Build from upper track"});
     extendIntoStation();
     independentPlatforms();

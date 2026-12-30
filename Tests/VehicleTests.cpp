@@ -110,7 +110,12 @@ void multipleTrains() {
     EXPECT(game.couple(13)); // append at the tail
     expectGap(game, 10, 12);
     expectGap(game, 12, 13);
-    EXPECT(!game.retrieve("engine", 10) && !game.retrieve("car", 12));
+    const auto coupled = game.save();
+    EXPECT(game.retrieve("engine", 10));
+    game.press("escape");
+    EXPECT(game.retrieve("car", 12) && !game.preview().object.parent);
+    game.press("rmb");
+    EXPECT(game.save() == coupled);
     EXPECT(!game.store(1) && !game.retrieve("long", 2));
     EXPECT(game.operate(11) && game.operate(10));
     game.press("plus");
@@ -514,9 +519,9 @@ Layout throughTrack(const std::string& key) {
 
 void clockTower() {
     const auto& tower = rails().at("tower");
-    EXPECT(tower.ports.size() == 4 && tower.paths.size() == 2);
-    for (const auto& port : tower.ports) {
-        EXPECT(close(port.pos.z, railRise));
+    EXPECT(tower.ports.size() == 6 && tower.paths.size() == 3);
+    for (size_t i = 0; i < tower.ports.size(); ++i) {
+        EXPECT(close(tower.ports[i].pos.z, i < 4 ? railRise : 2 * railRise));
     }
     for (const auto& path : tower.paths) {
         EXPECT(close(path.length, 20) && path.traffic == Traffic::Both);
@@ -619,6 +624,24 @@ void separatedTraffic(const Layout& layout, Id upperTrack, int upperPath, Id upp
 
 void towerCrossing() {
     auto layout = crossingLayout("tower");
+    // Separate traffic can pass through every level simultaneously.
+    auto threeLevels = layout;
+    threeLevels.objects.emplace(6, Object{6, "long", {{250, 250, towerTop}, 90}});
+    threeLevels.objects.emplace(7, Object{7, "long", {{250, 310, towerTop}, 90}});
+    threeLevels.objects.emplace(12, Object{12, "engine"});
+    threeLevels.objects.at(12).at = {6, 0, 23, 1};
+    Sandbox stacked;
+    seed(stacked, threeLevels);
+    EXPECT(stacked.operate(10) && stacked.operate(11) && stacked.operate(12));
+    run(stacked, 60);
+    EXPECT(object(stacked, 12).at.id == towerId && object(stacked, 12).at.path == 2);
+    for (int level : {0, 1, 2}) {
+        EXPECT((position(stacked, 10 + level) - Vec3{250, 300, level * railRise}).length() < 1e-6);
+    }
+    EXPECT(stacked.load(stacked.save()));
+    run(stacked, 60);
+    EXPECT(object(stacked, 10).at.id == 3 && object(stacked, 11).at.id == 5 && object(stacked, 12).at.id == 7);
+
     layout.objects.emplace(6, Object{6, "long", {{200, 300, railRise}, 0}});
     layout.objects.emplace(7, Object{7, "long", {{260, 300, railRise}, 0}});
     separatedTraffic(layout, towerId, 0, 5);

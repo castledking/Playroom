@@ -27,7 +27,7 @@ Vec3 edge(Sample s, double width, double lift) {
     return s.pos + Vec3{-s.tangent.y, s.tangent.x, 0}.unit() * width + Vec3{0, 0, lift};
 }
 
-void roadbed(Kit& kit, const Path& path, double buffer, unsigned base, unsigned ties, unsigned rail) {
+void roadbed(Kit& kit, const Path& path, double buffer, unsigned base, unsigned ties, unsigned rail, bool summit) {
     const auto start = kit.parts.size();
     const double length = path.length + buffer;
     const double chord = (path.sample(path.length).pos - path.sample(0).pos).length();
@@ -64,8 +64,8 @@ void roadbed(Kit& kit, const Path& path, double buffer, unsigned base, unsigned 
     if (buffer >= 2) {
         const Sample end = sample(length);
         const Pose pose{end.pos, deg(std::atan2(end.tangent.y, end.tangent.x))};
-        kit.box(pose.world({-1, 0, 2.6}), {1.8, 7.8, 5.2}, red, pose.yaw, 0, 0, true);
-        kit.box(pose.world({-2, 0, 4.2}), {.5, 7.8, .9}, cream, pose.yaw);
+        kit.box(pose.world({-1, 0, 2.6}), {1.8, 7.8, 5.2}, summit ? 0x087345 : red, pose.yaw, 0, 0, true);
+        kit.box(pose.world({-2, 0, 4.2}), {.5, 7.8, .9}, summit ? 0x32ad6c : cream, pose.yaw);
         for (double y : {-railGauge / 2, railGauge / 2}) {
             kit.round(pose.world({-2, y, 2.4}), {1.55, 1.55, .8}, coal, 90);
             kit.parts.back().yaw = pose.yaw;
@@ -290,17 +290,17 @@ void station(Kit& kit, double length) {
 
 // Each face reads ten past ten when approaching the raised tunnel.
 void clockFace(Kit& kit, double x, double side, double z) {
-    kit.round({x, side * 6.9, z}, {9.4, 9.4, .8}, 0x762b26, 0, 90);
-    kit.round({x, side * 7.35, z}, {8.7, 8.7, .5}, brass, 0, 90);
-    kit.round({x, side * 7.65, z}, {7.9, 7.9, .3}, cream, 0, 90);
+    kit.round({x, side * 6.9, z}, {8.1, 8.1, .8}, 0x762b26, 0, 90);
+    kit.round({x, side * 7.35, z}, {7.6, 7.6, .5}, brass, 0, 90);
+    kit.round({x, side * 7.65, z}, {6.9, 6.9, .3}, cream, 0, 90);
     for (int i = 0; i < 12; ++i) {
         const double a = i * 30.;
-        kit.box({x + 3.4 * std::cos(rad(a)), side * 7.85, z + 3.4 * std::sin(rad(a))},
-                {i % 3 ? .48 : .85, .15, .24}, coal, 0, a);
+        kit.box({x + 2.9 * std::cos(rad(a)), side * 7.85, z + 2.9 * std::sin(rad(a))},
+                {i % 3 ? .44 : .8, .15, .23}, coal, 0, a);
     }
     const Vec3 hub{x, side * 8, z};
-    kit.span(hub, hub + Vec3{side * 2.38, 0, 1.37}, .22, .31, coal);
-    kit.span(hub, hub + Vec3{-side * 1.63, 0, 1.15}, .22, .46, coal);
+    kit.span(hub, hub + Vec3{side * 2.06, 0, 1.19}, .22, .31, coal);
+    kit.span(hub, hub + Vec3{-side * 1.48, 0, 1.04}, .22, .46, coal);
     kit.round({x, side * 8.16, z}, {.87, .87, .22}, brass, 0, 90);
 }
 
@@ -328,6 +328,21 @@ void portal(Kit& kit, Vec3 origin, double yaw, double height, unsigned trim, dou
     }
 }
 
+// A stone shelf and two diagonal corbels carry each outgoing track out to
+// its socket. Keep the brackets either side of the track on the floor below.
+void trackShelf(Kit& kit, double x, double level, double yaw) {
+    const Vec3 centre{x, 0, level};
+    const auto at = [&](double u, double v, double z) { return centre + Vec3{u, v, z}.rotated(yaw); };
+    constexpr unsigned stone = 0xa9b6b8, shade = 0x727f84;
+    const double end = towerHalfSpan;
+    kit.box(at(0, end - 1.52, -.35), {13.9, 3.04, .7}, stone, yaw);
+    kit.box(at(0, end - .21, -.23), {14.25, .42, .46}, 0xd2dad4, yaw);
+    for (double u : {-6., 6.}) {
+        kit.span(at(u, 6.86, -3.4), at(u, end - .6, -.75), 1.04, .74, shade, .24);
+        kit.box(at(u, end - .87, -.96), {1.45, 1.45, .54}, stone, yaw);
+    }
+}
+
 void clockTower(Kit& kit, double length) {
     const double x = length / 2;
     constexpr unsigned brick = 0xb4382e, shadow = 0x852e2a, stone = 0x888f94, jade = 0x099b76;
@@ -342,54 +357,77 @@ void clockTower(Kit& kit, double length) {
     }
     kit.box({x, 0, railRise - .37}, {16.7, 16.2, .74}, teal, 0, 0, 0, true);
 
-    // Above the floor arch the two tracks cross on a common open deck.
-    // Brickwork continues only at the corners to keep all four mouths clear.
+    // Only the four corner piers reach the upper storey. The two middle
+    // routes meet here, with clear arches in all four directions.
     for (double side : {-1., 1.}) {
         for (double dy : {-5.8, 5.8}) {
-            kit.box({x + side * 6.2, dy, railRise + 6.6}, {3, 2.4, 13.2}, brick, 0, 0, 0, true);
+            kit.box({x + side * 6.2, dy, railRise * 1.5}, {3, 2.4, railRise}, brick, 0, 0, 0, true);
         }
-        portal(kit, {x + side * 7.85, 0, railRise}, -90 * side, 13.2, cream);
-        portal(kit, {x, side * 7.1, railRise}, side > 0 ? 0 : 180, 13.2, cream);
+        const double face = side > 0 ? 0 : 180;
+        portal(kit, {x + side * 7.85, 0, railRise}, -90 * side, railRise, cream);
+        portal(kit, {x, side * 7.1, railRise}, face, railRise, cream);
+        trackShelf(kit, x, railRise, -90 * side);
+        trackShelf(kit, x, railRise, face);
+        trackShelf(kit, x, towerTop, face);
     }
-    const auto crown = kit.parts.size();
-    kit.box({x, 0, 21.5}, {15.4, 13.6, 16.6}, brick, 0, 0, 0, true);
-    kit.box({x, 0, 22.7}, {16.4, 14.4, .7}, shadow);
-    kit.box({x, 0, 25.2}, {16.1, 14.2, .48}, shadow);
-    // A diamond nested in the wall fills the space under both roof slopes.
-    kit.box({x, 0, 29.8}, {10.8, 13.5, 10.8}, brick, 0, 45, 0, true);
-    kit.box({x, 0, 37.7}, {1.25, 17.5, 1.1}, teal);
-    kit.round({x, 0, 38.7}, {1.75, 1.75, 1.25}, brass);
-    kit.round({x, 0, 39.8}, {1.1, 1.1, 1.2}, red);
+    // A separate arched passage directly below the clocks carries the top
+    // line along Y. The two solid side walls retain their arched windows.
+    kit.box({x, 0, towerTop - .37}, {16.6, 15.4, .74}, stone, 0, 0, 0, true);
     for (double side : {-1., 1.}) {
-        kit.span({x, 0, 37.8}, {x + side * 9, 0, 28.8}, 17.2, 1.05, jade, .12);
-        kit.box({x + side * 9, 0, 28.7}, {1, 17.5, .96}, teal);
-        for (double y : {-6.3, 6.3}) {
-            kit.box({x + side * 7.7, y, 15}, {.6, 1.2, 30}, shadow);
+        portal(kit, {x, side * 7.5, towerTop}, side > 0 ? 0 : 180, 12.4, cream);
+        kit.box({x + side * 6.2, 0, towerTop + 6.2}, {2.8, 14.8, 12.4}, brick, 0, 0, 0, true);
+        for (double y : {-6.65, 6.65}) {
+            kit.box({x + side * 7.7, y, towerTop + 6.2}, {.54, 1, 12.4}, shadow);
         }
-
-        // Rounded sash windows, with a taller middle light and a blue nameplate.
-        for (double dx : {-4.35, 0., 4.35}) {
-            const double h = dx == 0 ? 6 : 5;
-            const double sill = 14.35;
-            kit.box({x + dx, side * 6.95, sill + h / 2}, {3.25, .45, h}, cream);
-            kit.round({x + dx, side * 6.95, sill + h}, {3.25, 3.25, .45}, cream, 0, 90);
-            kit.box({x + dx, side * 7.2, sill + h / 2 + .17}, {2.5, .22, h - .34}, glass);
-            kit.round({x + dx, side * 7.2, sill + h}, {2.5, 2.5, .22}, glass, 0, 90);
-            kit.box({x + dx, side * 7.34, sill + h / 2 + .6}, {.23, .16, h + 1.2}, cream);
+        for (double y : {-4.1, 0., 4.1}) {
+            const double h = y == 0 ? 7.4 : 6.1;
+            const double sill = towerTop + 1.85;
+            kit.box({x + side * 7.7, y, sill + h / 2}, {.45, 3.25, h}, cream);
+            kit.round({x + side * 7.7, y, sill + h}, {3.25, 3.25, .45}, cream, 90);
+            kit.box({x + side * 7.95, y, sill + h / 2 + .17}, {.22, 2.5, h - .34}, glass);
+            kit.round({x + side * 7.95, y, sill + h}, {2.5, 2.5, .22}, glass, 90);
+            kit.box({x + side * 8.1, y, sill + h / 2 + .6}, {.16, .23, h + 1.2}, cream);
             for (double k : {.5, 1.}) {
-                kit.box({x + dx, side * 7.34, sill + h * k}, {2.65, .16, .24}, cream);
+                kit.box({x + side * 8.1, y, sill + h * k}, {.16, 2.65, .24}, cream);
             }
         }
-        kit.box({x, side * 7, 24}, {9, .6, 1.8}, blue);
-        for (double dx : {-3.5, 0., 3.5}) {
-            kit.round({x + dx, side * 7.35, 24}, {.68, .68, .28}, brass, 0, 90);
-        }
-        clockFace(kit, x, side, 30.3);
     }
 
-    for (auto i = crown; i < kit.parts.size(); ++i) {
-        kit.parts[i].center.z += railRise;
+    // Cross gables give both the arch and window faces a clock.
+    kit.box({x, 0, towerTop + 14.95}, {13.6, 13.6, 5.1}, brick, 0, 0, 0, true);
+    kit.box({x, 0, towerTop + 12.31}, {16.4, 15.8, .62}, shadow);
+    kit.box({x, 0, towerTop + 14.4}, {14.4, 14.4, .42}, shadow);
+    for (double yaw : {0., 90.}) {
+        const auto first = kit.parts.size();
+        kit.box({x, 0, 18.5}, {10.4, 13.5, 10.4}, brick, 0, 45, 0, true);
+        kit.box({x, 0, 25.7}, {1.25, 18.1, 1.1}, teal);
+        for (double side : {-1., 1.}) {
+            // Each slope ends at the diagonal valley of the adjoining gable.
+            // The stepped tile courses leave the four clock faces unobstructed.
+            for (int course = 0; course < 9; ++course) {
+                const double run = course + 1.;
+                const double y = side * (course + .5);
+                for (double end : {-1., 1.}) {
+                    kit.span({x, y, 25.8}, {x + end * run, y, 25.8 - run}, 1.01, 1.05, jade, .12);
+                }
+            }
+            for (double end : {-1., 1.}) {
+                kit.span({x, side * 8.65, 25.8}, {x + end * 9, side * 8.65, 16.8}, .88, 1.32, teal, .25);
+            }
+            kit.box({x, side * 7, 13.44}, {9, .6, 1.5}, blue);
+            for (double dx : {-3.5, 0., 3.5}) {
+                kit.round({x + dx, side * 7.35, 13.44}, {.68, .68, .28}, brass, 0, 90);
+            }
+            clockFace(kit, x, side, 18.85);
+        }
+        for (auto i = first; i < kit.parts.size(); ++i) {
+            auto& part = kit.parts[i];
+            part.center = Vec3{x, 0, towerTop} + (part.center - Vec3{x, 0, 0}).rotated(yaw);
+            part.yaw += yaw;
+        }
     }
+    kit.round({x, 0, towerTop + 26.7}, {1.75, 1.75, 1.25}, brass);
+    kit.round({x, 0, towerTop + 27.8}, {1.1, 1.1, 1.2}, red);
 }
 
 void chassis(Kit& kit, Chassis style) {
@@ -473,6 +511,34 @@ const Shapes& rainbowLights() {
     return lights;
 }
 
+// Keep wheel gauge and horizontal sockets fixed while fitting the original
+// scenery to the new storey height. Re-aim pitched beams between their seats.
+Shapes scaleHeight(Shapes parts, double factor) {
+    for (auto& s : parts) {
+        s.center.z *= factor;
+        const double angle = rad(s.pitch), c = std::cos(angle), t = std::sin(angle);
+        const double along = std::hypot(c, factor * t);
+        s.pitch = deg(std::atan2(t * factor, c));
+        s.size.x *= along;
+        const double cross = std::hypot(std::cos(rad(s.roll)), factor * std::sin(rad(s.roll)));
+        s.size.y *= cross;
+        s.size.z *= factor / (along * cross);
+        // Wheels and hubs rotate around the local Y axis. Keep a round tread.
+        if (s.chassis && s.form == Form::Cylinder && std::abs(s.roll) == 90) {
+            s.size.x = s.size.y;
+        }
+    }
+    return parts;
+}
+
+Shapes withCargo(Shapes parts, Vec3 seat) {
+    for (auto piece : alpineCrateShapes()) {
+        piece.center = piece.center + seat;
+        parts.push_back(piece);
+    }
+    return parts;
+}
+
 Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pierMask) {
     using namespace toyart;
     const auto entry = rails().find(key);
@@ -486,21 +552,29 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
     const bool guarded = ramp || (raised && hasRaisedVariant(key));
     for (int index = 0; index < static_cast<int>(def.paths.size()); ++index) {
         const auto& path = def.paths[index];
-        const bool elevated =
-            raised || guarded || suspension || key == "bridge" || path.sample(0).pos.z >= railRise;
+        const bool elevated = key == "mountain.stop" || raised || guarded || isBridge(key) ||
+                              path.sample(0).pos.z >= metric::rise - .001;
         const unsigned rail = def.switchPort >= 0 ? (index == play::routeAt(def, def.switchPort, branch) ? amber
                                                      : gray ? 0x526270
                                                             : 0x885531)
                                                   : (gray       ? 0xcdd8dd
                                                      : elevated ? mint
                                                                 : pale);
-        roadbed(kit, path, path.to < 0 ? def.bufferLength : 0, gray ? 0x78848d : elevated ? teal : 0xc7894b,
-                gray ? 0x97a3aa : elevated ? 0x286f65 : 0xae6936, rail);
+        roadbed(kit, path, path.to < 0 ? def.bufferLength : 0,
+                gray       ? 0x78848d
+                : elevated ? teal
+                           : 0xc7894b,
+                gray       ? 0x97a3aa
+                : elevated ? 0x286f65
+                           : 0xae6936,
+                rail, key == "mountain.stop");
         if (guarded) {
             guardrails(kit, path, ramp);
         }
     }
     const double length = def.paths.front().length;
+    const auto style = mouldKey(key);
+    const auto sceneryStart = kit.parts.size();
     if (raised && isBridge(key)) {
         const auto bearings = bridgeBearings(key, length);
         for (unsigned i = 0; i < bearings.size(); ++i) {
@@ -534,15 +608,30 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
             }
         }
         kit.round({x + slider, side * 5.2, 1.29}, {.89, .89, 1.27}, 0xff760b);
-    } else if (key == "bridge") {
+    } else if (style == "bridge") {
         viaduct(kit, length);
-    } else if (key == "bridge.rainbow") {
+    } else if (style == "bridge.rainbow") {
         rainbowBridge(kit, length);
     } else if (suspension) {
-        suspensionBridge(kit, length, key == "bridge.red" ? red : 0x1963bb);
+        suspensionBridge(kit, length, style == "bridge.red" ? red : 0x1963bb);
     } else if (key == "station") {
         station(kit, length);
-    } else if (key == "tower") {
+    } else if (alpineCurl(key)) {
+        const auto posts = alpineSupports(def);
+        kit.parts.insert(kit.parts.end(), posts.begin(), posts.end());
+        // The selector travels with the tongue. The capped end has a red stop.
+        const bool stop = key == "alpine.end";
+        kit.box({-1.9, -6.1, .43}, {5, 2.75, .86}, teal);
+        kit.box({-1.9, -6.1, .91}, {3.95, 1.45, .26}, coal);
+        kit.box({stop ? -3. : -.8, -6.1, 1.49}, {1.42, 1.26, 1.06}, 0xff8512);
+        if (stop) {
+            kit.box({.52, 0, 2.12}, {1.04, 7.94, 4.24}, red, 0, 0, 0, true);
+            kit.box({1.07, 0, 3.31}, {.14, 7.08, .64}, cream);
+        }
+    } else if (key == "alpine.hill") {
+        const auto model = scaleHeight(alpineHillShapes(), metric::verticalScale);
+        kit.parts.insert(kit.parts.end(), model.begin(), model.end());
+    } else if (isTower(key)) {
         clockTower(kit, length);
     } else if (key == "mountain" || tunnelHill(key) || cityLandmark(key)) {
         const auto scenery = key == "city"       ? cityCenterShapes()
@@ -550,6 +639,19 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
                              : key == "mountain" ? mountainShapes()
                                                  : hillShapes(def);
         kit.parts.insert(kit.parts.end(), scenery.begin(), scenery.end());
+    }
+    if (key.starts_with("metric.") && (isTower(key) || grandStation(key) || tunnelHill(key) || isBridge(key))) {
+        auto end = kit.parts.size();
+        if (isBridge(key)) {
+            // Only the built-in feet sit below the deck.
+            end = sceneryStart;
+            while (end < kit.parts.size() && kit.parts[end].center.z < 0) {
+                ++end;
+            }
+        }
+        auto begin = kit.parts.begin() + sceneryStart;
+        const auto lower = scaleHeight(Shapes(begin, kit.parts.begin() + end), metric::verticalScale);
+        std::copy(lower.begin(), lower.end(), begin);
     }
     return kit.parts;
 }
@@ -570,6 +672,23 @@ Shapes vehicleShapes(bool motor) {
         toyart::locomotive(kit);
     } else {
         toyart::coach(kit);
+    }
+    return kit.parts;
+}
+
+Shapes mountainPlatform() {
+    using namespace toyart;
+    Kit kit;
+    constexpr double h = metric::plinth;
+    // A low moulded plinth with two stone pads matching the trestle feet.
+    kit.box({0, 0, .43}, {8.4, 21, .86}, teal, 0, 0, 0, true);
+    kit.box({0, 0, h / 2}, {7.65, 20.4, h - .8}, 0x145d48, 0, 0, 0, true);
+    kit.box({0, 0, h - .75}, {8.25, 20.85, .85}, teal, 0, 0, 0, true);
+    for (double side : {-1., 1.}) {
+        kit.box({0, side * columnOffset, h - .17}, {5.65, 5.65, .34}, 0xcac6ab, 0, 0, 0, true);
+        for (int i = -2; i <= 2; ++i) {
+            kit.box({side * 3.82, i * 3.7, h / 2}, {.48, 1.64, 3.34}, 0x218567);
+        }
     }
     return kit.parts;
 }

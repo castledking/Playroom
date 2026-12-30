@@ -16,6 +16,53 @@ inline constexpr double curveRadius = longRun, curveDegrees = 45.;
 inline constexpr double laneSpacing = 2 * halfRun;
 inline constexpr double outerRadius = curveRadius + laneSpacing, tightRadius = shortRun;
 inline constexpr double railWidth = 8., railRise = 12., railGauge = 4.8, railTop = 1.5, bedTop = .7;
+// Older saves and example layouts are on the original 10 cm grid. New
+// moulds use distinct save keys so both sets can coexist without moving joints.
+namespace metric {
+inline constexpr double module = 7.62, straight = 2 * module, extra = 3 * module;
+inline constexpr double rise = 10.2, run = 5 * module, summit = 2 * rise;
+inline constexpr double rampRun = run + module;
+inline constexpr double plinth = 3 * (railRise - rise);
+// Provisional centreline radii, independent of the measured straight lengths.
+inline constexpr double standardRadius = 15.24, jumboRadius = 22.86;
+inline constexpr double verticalScale = rise / railRise;
+inline constexpr double vehicleScale = .82; // leave clearance for the underside of the deck
+} // namespace metric
+
+inline bool isStrut(const std::string& key) {
+    return key == "strut" || key == "support" || key == "metric.strut" || key == "metric.support" ||
+           key == "metric.plinth";
+}
+inline bool alpineCurl(const std::string& key) {
+    return key == "alpine.curl" || key == "alpine.end";
+}
+inline bool isTower(const std::string& key) {
+    return key == "tower" || key == "metric.tower";
+}
+inline bool alpineLodge(const std::string& key) {
+    return key == "alpine.lodge" || key == "alpine.tray";
+}
+inline bool mountainBase(const std::string& key) {
+    return key == "mountain.base" || alpineLodge(key);
+}
+inline bool cargoTruck(const std::string& key) {
+    return key == "alpine.truck" || key == "alpine.empty";
+}
+inline bool carriesCrate(const std::string& key) {
+    return key == "alpine.truck" || key == "alpine.tray";
+}
+inline bool floorStructure(const std::string& key) {
+    return isTower(key) || alpineCurl(key) || key == "alpine.hill" || mountainBase(key);
+}
+inline double levelHeight(const std::string& key) {
+    if (key == "metric.plinth") {
+        return metric::plinth;
+    }
+    return key.starts_with("metric.") || key.starts_with("alpine.") ? metric::rise : railRise;
+}
+inline std::string mouldKey(const std::string& key) {
+    return key.starts_with("metric.") ? key.substr(7) : key;
+}
 inline constexpr double railHeadWidth = .65, railHeadHeight = railTop - bedTop;
 std::string legacyKey(const std::string& key);
 std::string railFamily(const std::string& key);
@@ -23,37 +70,60 @@ std::string railFamily(const std::string& key);
 std::string railProfile(const std::string& key);
 inline constexpr double cityCrossingX = halfRun;
 inline bool grandStation(const std::string& key) {
-    return key == "grand.station" || key == "grand.hall";
+    return key == "grand.station" || key == "grand.hall" || key == "metric.grand.station" ||
+           key == "metric.grand.hall";
 }
 inline bool cityLandmark(const std::string& key) {
     return key == "city" || grandStation(key);
 }
 inline bool builtInVehicle(const std::string& key) {
     return key == "engine" || key == "car" || key == "express" || key == "coach" || key == "silver.engine" ||
-           key == "silver.coach";
+           key == "silver.coach" || cargoTruck(key);
+}
+inline std::string stockKey(const std::string& key) {
+    if (isTower(key)) {
+        return "tower";
+    }
+    if (alpineLodge(key)) {
+        return "alpine.lodge";
+    }
+    if (alpineCurl(key)) {
+        return "alpine.end";
+    }
+    return railFamily(key);
 }
 inline bool grayTrack(const std::string& key) {
     return key == "city" || (key.starts_with("gray.") && railProfile(key) != key);
 }
-inline constexpr double trainClearance = 10.75;              // vehicle headroom in the room and beneath bridges
+inline constexpr double trainClearance = 9.1;                // vehicle headroom in the room and beneath bridges
 inline constexpr double columnOffset = railWidth / 2 + 3.45; // clear the lower track's guardrails
-inline constexpr double towerHeight = railRise + 40.4;
+inline constexpr double towerTop = 2 * railRise, towerHeight = towerTop + 28.4;
 inline constexpr double towerHalfSpan = halfRun, archHalfWidth = 5.5, archHalfDepth = 8.5;
 inline constexpr double suspensionInset = 6;
+inline constexpr double curlBuffer = 8.5; // keep the end of the vehicle clear of the ground stop
 inline constexpr double mountainRise = 3 * railRise;
+inline double summitHeight(const std::string& key) {
+    return alpineLodge(key) ? metric::summit : mountainRise;
+}
+inline bool mountainRamp(const std::string& key) {
+    return key == "alpine.approach" || key == "alpine.ramp" || key == "mountain.ramp" ||
+           railFamily(key) == "incline.mountain";
+}
 inline bool tunnelHill(const std::string& key) {
-    return key == "hill.straight" || key == "hill.curve" || key == "legacy.hill.curve";
+    return key == "hill.straight" || key == "hill.curve" || key == "legacy.hill.curve" ||
+           key == "metric.hill.straight" || key == "metric.hill.curve";
 }
 inline bool selectablePaths(const std::string& key) {
     const auto profile = railProfile(key);
-    return key == "tower" || profile == "crossing" || profile == "crossing.compact" || tunnelHill(key) ||
+    return isTower(key) || profile == "crossing" || profile == "crossing.compact" || tunnelHill(key) ||
            cityLandmark(key) || profile == "fork.t" || profile == "fork.three";
 }
 inline bool isSuspension(const std::string& key) {
-    return key == "bridge.red" || key == "bridge.blue" || key == "bridge.rainbow";
+    return key == "bridge.red" || key == "bridge.blue" || key == "bridge.rainbow" || key == "metric.bridge.red" ||
+           key == "metric.bridge.blue" || key == "metric.bridge.rainbow";
 }
 inline bool isBridge(const std::string& key) {
-    return key == "bridge" || isSuspension(key);
+    return key == "bridge" || key == "metric.bridge" || isSuspension(key);
 }
 inline std::array<double, 2> bridgeBearings(const std::string& key, double length) {
     const double inset = isSuspension(key) ? suspensionInset : 1.5;
@@ -61,8 +131,9 @@ inline std::array<double, 2> bridgeBearings(const std::string& key, double lengt
 }
 inline bool plainCurve(const std::string& key) {
     const auto profile = railProfile(key);
-    return profile == "curve" || profile == "curve.tight.90" || profile == "curve.90" ||
-           profile == "curve.long.45" || profile == "curve.long.90";
+    return profile == "metric.curve" || profile == "metric.jumbo" || profile == "curve" ||
+           profile == "curve.tight.90" || profile == "curve.90" || profile == "curve.long.45" ||
+           profile == "curve.long.90";
 }
 inline bool isTee(const std::string& key) {
     return key == "fork.t" || key == "gray.fork.t";
@@ -77,15 +148,17 @@ inline int switchSettings(const std::string& key) {
 inline constexpr const char* forkRoutes[]{"Straight", "Left", "Right"};
 inline bool hasRaisedVariant(const std::string& key) {
     const auto profile = railProfile(key);
-    return profile == "half" || profile == "short" || profile == "long" || plainCurve(profile);
+    return profile == "metric.short" || profile == "metric.standard" || profile == "metric.extra" ||
+           profile == "half" || profile == "short" || profile == "long" || plainCurve(profile);
 }
 inline bool isIncline(const std::string& key) {
-    return key == "incline" || key == "incline.left" || key == "incline.right" || key == "incline.mountain" ||
-           key == "legacy.incline.left" || key == "legacy.incline.right" || key == "legacy.incline.mountain";
+    return mountainRamp(key) || key == "metric.incline" || key == "metric.left" || key == "metric.right" ||
+           alpineCurl(key) || key == "incline" || key == "incline.left" || key == "incline.right" ||
+           key == "legacy.incline.left" || key == "legacy.incline.right";
 }
 
 inline bool canFlipTrack(const std::string& key) {
-    return plainCurve(key) || (isIncline(key) && railFamily(key) != "incline.mountain");
+    return plainCurve(key) || (isIncline(key) && !alpineCurl(key) && railFamily(key) != "incline.mountain");
 }
 
 // Ports are at track bed height, facing out of the piece. Ramps ease to a
@@ -111,6 +184,11 @@ struct Path {
     static Path turn(int from, int to, Vec3 start, double heading, double sweep, double rise = 0, double lead = 0,
                      double radius = curveRadius);
     Sample sample(double distance) const;
+    void offsetHeight(double z) {
+        for (auto& point : controls) {
+            point.z += z;
+        }
+    }
 
   private:
     friend bool registerRail(RailDef def);

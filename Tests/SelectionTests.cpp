@@ -108,7 +108,7 @@ void copyLine(bool duplicate) {
     const auto& state = s.layout();
     REQUIRE(state.next == next + 2 && s.network().links().size() == 2);
     REQUIRE(state.get(line.first) && state.get(line.second));
-    const Pose pivot{target + Vec3{0, 0, railRise}, 15};
+    const Pose pivot{target + Vec3{0, 0, metric::rise}, 15};
     for (Id id : {next, next + 1}) {
         const auto* copy = state.get(id);
         REQUIRE(copy && (copy->key == "short" || copy->key == "long"));
@@ -141,7 +141,7 @@ void moveLine() {
     REQUIRE(std::count_if(held.parts.begin(), held.parts.end(), [](const Part& p) { return p.id == -2; }) == 2);
     s.press("lmb");
     REQUIRE(s.layout().next == next && s.network().links().size() == 1);
-    const Pose pivot{{244, 240, railRise}, 15};
+    const Pose pivot{{244, 240, metric::rise}, 15};
     for (Id id : {line.first, line.second}) {
         const auto* o = s.layout().get(id);
         REQUIRE(o && o->key == (id == line.first ? "short" : "long"));
@@ -254,7 +254,7 @@ void rejectedEditsAreAtomic() {
     REQUIRE(s.place());
     REQUIRE(s.layout().next == next && s.layout().get(tower) && s.layout().get(line.first));
     REQUIRE((s.layout().get(tower)->pose.pos - s.layout().get(line.first)->pose.pos - offset).length() < .001);
-    REQUIRE((s.layout().get(line.first)->pose.pos - Vec3{325, 345, railRise}).length() < .001);
+    REQUIRE((s.layout().get(line.first)->pose.pos - Vec3{325, 345, metric::rise}).length() < .001);
     s.undo();
     REQUIRE(s.save() == limited);
 }
@@ -334,6 +334,142 @@ void trainGroup(bool move) {
     REQUIRE(s.layout().get(next + 2)->at.distance > carriageDistance);
 }
 
+struct PassengerTrain {
+    Sandbox game;
+    PassengerTrain() {
+        Layout layout;
+        layout.objects.emplace(1, Object{1, "long", {{200, 300, 0}, 0}});
+        layout.objects.emplace(2, Object{2, "long", {{240, 300, 0}, 0}});
+        layout.objects.emplace(3, Object{3, "long", {{200, 400, 0}, 0}});
+        layout.objects.emplace(4, Object{4, "long", {{240, 400, 0}, 0}});
+        layout.objects.emplace(5, Object{5, "curve.90", {{280, 400, 0}, 0}});
+        // IDs deliberately differ from the order on the rail.
+        auto add = [&](Id id, Cursor at, Id parent) {
+            Object o{id, parent ? "car" : "engine"};
+            o.parent = parent;
+            o.at = at;
+            layout.objects.emplace(id, o);
+        };
+        add(10, {2, 0, 8, 1}, 0);
+        add(12, {1, 0, 32, 1}, 10);
+        add(11, {1, 0, 16, 1}, 12);
+        add(13, {3, 0, 29, 1}, 0); // parked on the destination line
+        REQUIRE(game.load(encodeLayout(layout, layout.network())));
+    }
+    const Object& car(Id id) const { return *game.layout().get(id); }
+    Vec3 pos(Id id) const { return game.network().sample(car(id).at).pos; }
+    void point(Vec3 at) {
+        game.enterBuildView({at + Vec3{0, 0, 80}, 0, -90});
+        game.tick(0);
+    }
+    void select(Id id, bool whole = false) {
+        // A close-up view can be closer than the normal object holding distance.
+        game.enterBuildView({pos(id) + Vec3{0, 0, 12}, 0, -90});
+        REQUIRE(game.focus().id == id);
+        game.press("lmb", true, whole);
+    }
+};
+
+void moveTrain(bool duplicate) {
+    PassengerTrain fixture;
+    auto& s = fixture.game;
+    REQUIRE(s.operate(10));
+    const auto original = s.save();
+    if (duplicate) {
+        for (Id id : {12, 11, 10}) {
+            fixture.select(id);
+        }
+    } else {
+        fixture.select(12, true);
+    }
+    REQUIRE(s.selection() == std::set<Id>{10, 11, 12});
+    s.press(duplicate ? "d" : "e", duplicate);
+    REQUIRE(!s.preview().object.key.empty());
+    if (!duplicate) {
+        s.tick(.2);
+        REQUIRE(s.save() == original);
+        const auto frame = s.frame(1.6);
+        REQUIRE(std::count_if(frame.parts.begin(), frame.parts.end(),
+                              [](const Part& p) { return p.id == -2 && p.valid; }) == 3);
+        s.press("escape");
+        REQUIRE(s.save() == original && s.selection().size() == 3);
+        s.press("e");
+    }
+    fixture.point({245, 400, 0}); // the last car would overlap the parked engine
+    REQUIRE(!s.preview().valid && !s.place() && s.save() == original);
+    fixture.point({205, 400, 0}); // not enough track behind the picked middle coach
+    REQUIRE(!s.preview().valid && !s.place() && s.save() == original);
+    fixture.point({275, 400, 0});
+    REQUIRE(s.preview().valid && s.preview().object.at.id == 4);
+    s.press("r");
+    REQUIRE(s.preview().valid && s.preview().object.at.facing == -1);
+    const auto first = s.layout().next;
+    REQUIRE(s.place());
+    const Id engine = duplicate ? first + 1 : 10;
+    const Id middle = duplicate ? first : 12;
+    const Id rear = duplicate ? first + 2 : 11;
+    REQUIRE(s.layout().next == first + (duplicate ? 3 : 0));
+    REQUIRE(fixture.car(engine).motor() && !fixture.car(engine).running);
+    REQUIRE(fixture.car(middle).parent == engine && fixture.car(rear).parent == middle);
+    REQUIRE(fixture.car(engine).at.id == 4 && fixture.car(rear).at.id == 5);
+    REQUIRE((fixture.pos(middle) - Vec3{275, 400, 0}).length() < .01);
+    for (Id child : {middle, rear}) {
+        Cursor seat = fixture.car(fixture.car(child).parent).at;
+        REQUIRE(s.network().advance(seat, -16));
+        REQUIRE((s.network().sample(seat).pos - fixture.pos(child)).length() < .001);
+    }
+    const auto placed = s.save();
+    s.undo();
+    REQUIRE(s.save() == original);
+    s.undo(true);
+    REQUIRE(s.save() == placed && s.load(placed));
+    REQUIRE(s.operate(engine));
+    s.tick(.1);
+    REQUIRE(fixture.pos(middle).x < 274);
+}
+
+void partialTrain() {
+    PassengerTrain fixture;
+    auto& s = fixture.game;
+    const auto original = s.save();
+    fixture.point(fixture.pos(10));
+    s.press("e");
+    REQUIRE(s.preview().object.id == 10 && s.save() == original);
+    fixture.point({275, 400, 0});
+    REQUIRE(s.place() && fixture.car(10).at.id == 4);
+    REQUIRE(!fixture.car(12).parent && !fixture.car(11).parent);
+    REQUIRE(fixture.car(12).at.id == 1 && fixture.car(11).at.id == 1);
+    REQUIRE(s.load(s.save()));
+    for (const auto& ids : {std::set<Id>{12}, {10, 12}, {10, 11}, {11, 12}}) {
+        REQUIRE(s.load(original));
+        for (Id id : ids) {
+            fixture.select(id);
+        }
+        s.press("e");
+        fixture.point({275, 400, 0});
+        REQUIRE(s.place());
+        for (Id id : {10, 11, 12}) {
+            REQUIRE((fixture.car(id).at.id >= 3) == ids.contains(id));
+        }
+        REQUIRE(fixture.car(12).parent == (ids.contains(10) && ids.contains(12) ? 10 : 0));
+        REQUIRE(!fixture.car(11).parent);
+        const auto placed = s.save();
+        s.undo();
+        REQUIRE(s.save() == original && s.load(placed));
+    }
+    // A track move can split a train too. The untouched carriages have
+    // to stay put on the track that was left behind.
+    REQUIRE(s.load(original));
+    fixture.select(10);
+    fixture.point({270, 300, 0});
+    s.press("lmb", true);
+    REQUIRE(s.selection() == std::set<Id>{2, 10});
+    s.press("e");
+    fixture.point({240, 350, 0});
+    REQUIRE(s.place() && std::abs(fixture.pos(10).y - 350) < .01);
+    REQUIRE(!fixture.car(12).parent && !fixture.car(11).parent && s.load(s.save()));
+}
+
 void mixedObjects() {
     Line line;
     auto& s = line.s;
@@ -382,6 +518,9 @@ int main() {
     rejectedEditsAreAtomic();
     trainGroup(false);
     trainGroup(true);
+    moveTrain(false);
+    moveTrain(true);
+    partialTrain();
     mixedObjects();
     std::cout << "Selection tests passed\n";
 }

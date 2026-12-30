@@ -31,6 +31,7 @@ struct Mould {
     const Path& path;
     double length;
     bool ownsStart, ownsEnd;
+    bool flushStart = false;
 
     // Fit even the shortest custom moulds without changing the logical port.
     double socketScale() const { return std::min(1., length * .45 / (tabDepth + jointRim)); }
@@ -50,7 +51,7 @@ struct Mould {
         const bool bed = joints && width == railWidth;
         // Every arm leaves the back of its socket in the same flat plane,
         // even when another route owns the connector at this end.
-        const bool startPlate = bed && from == 0;
+        const bool startPlate = bed && from == 0 && !flushStart;
         const bool endPlate = bed && to == length && path.to >= 0;
         if (startPlate) {
             from += socketDepth();
@@ -279,7 +280,8 @@ struct Mould {
             bed(split, end, 0);
         } else {
             // The primary path already supplied the shared switch socket.
-            bed(ownsStart ? 0 : socketDepth(), path.to >= 0 && !ownsEnd ? end - socketDepth() : end, 0);
+            bed(ownsStart || flushStart ? 0 : socketDepth(), path.to >= 0 && !ownsEnd ? end - socketDepth() : end,
+                0);
         }
 
         // Mirror the tie pitch on a Y. The gap between its arms grows at
@@ -365,19 +367,22 @@ TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
     const bool split = symmetric || threeWay || family == "fork.left" || family == "fork.right" ||
                        family == "parallel.left" || family == "parallel.right";
     const bool points = split || family == "left" || family == "right";
-    const bool diamond =
-        family == "crossing" || family == "crossing.compact" || family == "tower" || family == "city";
+    const bool diamond = family == "crossing" || family == "crossing.compact" || family == "city";
     const bool ramp = isIncline(def.key), gray = grayTrack(def.key);
     const bool sharedLead = !split || family == "fork.y" || threeWay;
     const double lead = railFamily(def.key) == def.key && points && sharedLead ? halfRun : 0.;
     for (int i = 0; i < int(def.paths.size()); ++i) {
         const auto& path = def.paths[i];
-        const bool high = raised || ramp || isBridge(def.key) || path.sample(0).pos.z >= railRise;
+        const bool high = def.key == "mountain.stop" || raised || ramp || isBridge(def.key) ||
+                          path.sample(0).pos.z >= metric::rise - .001;
         // The curved arms of a T own the sockets on both sides of the through line.
         const bool through = tee && i == 2;
-        Mould mould{mesh, path, path.length + (path.to < 0 ? def.bufferLength : 0),
-                    !through && (i == 0 || path.from != def.switchPort),
-                    !through && path.to >= 0 && (i == 0 || path.to != def.switchPort)};
+        Mould mould{mesh,
+                    path,
+                    path.length + (path.to < 0 ? def.bufferLength : 0),
+                    !through && def.key != "alpine.end" && (i == 0 || path.from != def.switchPort),
+                    !through && path.to >= 0 && (i == 0 || path.to != def.switchPort),
+                    def.key == "alpine.end"};
         const bool selected = i == (tee ? routeAt(def, def.switchPort, branch) : branch);
         Finish finish = gray ? slate : high ? green : honey;
         if (def.switchPort >= 0) {
@@ -388,7 +393,9 @@ TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
         // Keep the selected runners on top and separate the two idle pairs
         // where they cross each other. Only the straight owns the shared lead.
         const int layer = threeWay ? (i + 3 - branch) % 3 : (selected ? 0 : 1);
-        mould.deck(finish, high, i, points, diamond, layer, lead, middle, symmetric);
+        // Only the tower's middle pair intersect. Its upper rail has a continuous bed and rack.
+        const bool crossing = diamond || (isTower(family) && i < 2);
+        mould.deck(finish, high, i, points, crossing, layer, lead, middle, symmetric);
         if (split && routeAt(def, path.from, branch) == i) {
             mould.blade(false, lead);
         }

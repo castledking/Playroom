@@ -315,7 +315,7 @@ struct Group {
         const Basis parent = orientation(part.pose.yaw, part.pitch);
         bool hasSurface = false;
         if (part.rail) {
-            const bool raised = part.pose.pos.z >= railRise - .001;
+            const bool raised = part.pose.pos.z >= metric::rise - .001;
             auto [it, inserted] = cache.try_emplace(std::make_tuple(part.rail->key, raised, part.branch));
             auto& surface = it->second;
             if (inserted) {

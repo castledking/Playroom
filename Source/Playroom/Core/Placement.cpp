@@ -3,12 +3,16 @@
 namespace play {
 namespace {
 bool walkOver(const Object& o) {
-    return (o.rail() && !tunnelHill(o.key) && !cityLandmark(o.key) && o.key != "tower" &&
-            o.key != "mountain") || o.strut() || o.vehicle();
+    return (o.rail() && !tunnelHill(o.key) && !cityLandmark(o.key) && !floorStructure(o.key) &&
+            o.key != "mountain") ||
+           o.strut() || o.vehicle();
 }
 const Path& incomingRoute(const RailDef& def, double height) {
-    const bool stacked = tunnelHill(def.key) || def.key == "grand.station";
-    return stacked && height >= railRise - .001 ? def.paths.back() : def.paths.front();
+    if (isTower(def.key) && std::abs(height - 2 * levelHeight(def.key)) < .001) {
+        return def.paths.back();
+    }
+    const bool stacked = tunnelHill(def.key) || mouldKey(def.key) == "grand.station";
+    return stacked && height >= levelHeight(def.key) - .001 ? def.paths.back() : def.paths.front();
 }
 // The last pitched segment uses a conservative box extending slightly below
 // the crest. Allow the strut's narrow cap to seat at that exact joint.
@@ -17,7 +21,7 @@ bool seated(const Object& strut, const Object& ramp) {
         return false;
     }
     const Vec3 high = ramp.pose.world(rails().at(ramp.key).ports[1].pos);
-    return (high - strut.pose.world({0, 0, railRise})).length() < .001;
+    return (high - strut.pose.world({0, 0, levelHeight(strut.key)})).length() < .001;
 }
 
 Pose attach(const Port& socket, const Port& entry) {
@@ -29,7 +33,7 @@ Pose onTrestle(Pose seat, const std::string& key, double rotation) {
     seat.yaw = std::remainder(seat.yaw + rotation, 360.);
     if (isBridge(key)) {
         const double length = rails().at(key).paths.front().length;
-        seat.pos = seat.world({-bridgeBearings(key, length).front(), 0, railRise});
+        seat.pos = seat.world({-bridgeBearings(key, length).front(), 0, levelHeight(key)});
     }
     return seat;
 }
@@ -312,7 +316,7 @@ bool Sandbox::fitsRoom(const Object& candidate) const {
     }
     // Hidden bridge piers still reserve their footprint. A load must have
     // the same outcome regardless of the struts in the previous layout.
-    const bool raisedBridge = isBridge(candidate.key) && candidate.pose.pos.z >= railRise - .001;
+    const bool raisedBridge = isBridge(candidate.key) && candidate.pose.pos.z >= levelHeight(candidate.key) - .001;
     const auto& envelope = raisedBridge ? bridgeModels.at(candidate.key)[3] : shapes(candidate);
     for (const auto& shape : envelope) {
         Box box(candidate.pose, shape);
@@ -415,39 +419,46 @@ void Sandbox::settleAbove(const Object& support, const std::set<Id>& exclude) {
     }
 }
 
+Proposal Sandbox::proposeVehicle(Object o, Cursor seat) const {
+    Proposal p;
+    p.object = o;
+    p.object.at = seat;
+    const Sample s = graph.sample(seat);
+    p.object.pose = {s.pos + Vec3{0, 0, railTop}, deg(std::atan2(s.tangent.y, s.tangent.x))};
+    p.pitch = deg(std::asin(std::clamp(s.tangent.z, -1., 1.)));
+    for (const auto& [id, other] : state.objects) {
+        if (other.stored || id == o.id || !other.vehicle() || lifted(id)) {
+            continue;
+        }
+        if (trainConflict(graph.sample(other.at), s)) {
+            p.reason = "Leave space for the train";
+            return p;
+        }
+    }
+    p.valid = true;
+    return p;
+}
+
 Proposal Sandbox::propose(Object o, bool exact) const {
     Proposal p;
     p.object = o;
     if (o.vehicle()) {
-        const auto at = graph.nearest(o.pose.pos, 11);
+        auto at = graph.nearest(o.pose.pos, 11);
         if (!at) {
+            p.object.at = {};
             p.reason = "Aim at a rail";
             return p;
         }
-        p.object.at = *at;
         if (std::cos(rad(o.pose.yaw)) < 0) {
-            p.object.at.facing = -1;
+            at->facing *= -1;
         }
-        const Sample s = graph.sample(p.object.at);
-        p.object.pose = {s.pos + Vec3{0, 0, railTop}, deg(std::atan2(s.tangent.y, s.tangent.x))};
-        p.pitch = deg(std::asin(std::clamp(s.tangent.z, -1., 1.)));
-        for (const auto& [id, other] : state.objects) {
-            if (other.stored || id == o.id || !other.vehicle()) {
-                continue;
-            }
-            if (trainConflict(graph.sample(other.at), s)) {
-                p.reason = "Leave space for the train";
-                return p;
-            }
-        }
-        p.valid = true;
+        return proposeVehicle(o, *at);
+    }
+    if (floorStructure(o.key) && std::abs(o.pose.pos.z) > .001) {
+        p.reason = "Place this piece on the floor";
         return p;
     }
     if (o.rail()) {
-        if (o.key == "tower" && std::abs(o.pose.pos.z) > .001) {
-            p.reason = "Tower needs the floor";
-            return p;
-        }
         const auto snap = placementGraph().snap({o.id, o.key, o.pose, o.branch}, exact ? 0 : 13);
         p.object.pose = snap.pose;
         p.connections = snap.connections;
@@ -481,8 +492,12 @@ void Sandbox::faceUnderpass(Pose& pose, Id newTrack) const {
 std::optional<Pose> Sandbox::strutTop(double range) const {
     const Vec3 dir = view.forward();
     std::optional<Pose> result;
-    for (const Pose& column : struts) {
-        const Vec3 top{0, 0, railRise};
+    for (const auto& [id, o] : state.objects) {
+        if (o.stored || !o.strut() || lifted(id)) {
+            continue;
+        }
+        const Pose& column = o.pose;
+        const Vec3 top{0, 0, levelHeight(o.key)};
         if (rayBox(column.local(view.pos) - top, dir.rotated(-column.yaw), {5, 2 * columnOffset + 4, 3}, range)) {
             result = Pose{column.world(top), column.yaw};
         }
@@ -516,16 +531,16 @@ std::optional<Pose> Sandbox::strutTarget(Id skip, std::optional<Pose>& joint) co
         }
         if (o.strut()) {
             for (double y : {-columnOffset, 0., columnOffset}) {
-                offer(o.pose.world({0, y, railRise}), o.pose.pos, o.pose.yaw);
+                offer(o.pose.world({0, y, levelHeight(o.key)}), o.pose.pos, o.pose.yaw);
             }
-        } else if (o.rail() && o.key != "tower") {
+        } else if (o.rail() && !floorStructure(o.key)) {
             const auto& def = rails().at(o.key);
-            if (isBridge(o.key) && o.pose.pos.z >= railRise - .001) {
+            if (isBridge(o.key) && o.pose.pos.z >= levelHeight(o.key) - .001) {
                 for (double x : bridgeBearings(o.key, def.paths.front().length)) {
-                    const Vec3 foot = o.pose.world({x, 0, -railRise});
+                    const Vec3 foot = o.pose.world({x, 0, -levelHeight(o.key)});
                     offer(o.pose.world({x, 0, 1}), foot, o.pose.yaw);
                     for (double y : {-columnOffset, 0., columnOffset}) {
-                        offer(o.pose.world({x, y, -railRise}), foot, o.pose.yaw);
+                        offer(o.pose.world({x, y, -levelHeight(o.key)}), foot, o.pose.yaw);
                     }
                 }
                 const Vec3 middle = o.pose.world({def.paths.front().length / 2, 0, 1});
@@ -533,7 +548,7 @@ std::optional<Pose> Sandbox::strutTarget(Id skip, std::optional<Pose>& joint) co
             }
             for (const auto& port : def.ports) {
                 const Vec3 point = o.pose.world(port.pos);
-                if (point.z >= railRise - .001) {
+                if (point.z >= metric::rise - .001) {
                     offer(point + Vec3{0, 0, 1}, point, o.pose.yaw + port.yaw, true);
                 }
             }
@@ -542,21 +557,23 @@ std::optional<Pose> Sandbox::strutTarget(Id skip, std::optional<Pose>& joint) co
     if (anchor) {
         anchor->pos.z = shelfBelow(anchor->pos);
         faceUnderpass(*anchor);
-        std::vector<Pose> stack;
+        std::vector<const Object*> stack;
         for (const auto& [id, o] : state.objects) {
             if (id != skip && !o.stored && o.strut() &&
                 std::hypot(o.pose.pos.x - anchor->pos.x, o.pose.pos.y - anchor->pos.y) < .001) {
-                stack.push_back(o.pose);
+                stack.push_back(&o);
             }
         }
         // Replacing a lower strut should fill the gap under the next tier.
-        std::sort(stack.begin(), stack.end(), [](Pose a, Pose b) { return a.pos.z < b.pos.z; });
-        for (const Pose& tier : stack) {
+        std::sort(stack.begin(), stack.end(),
+                  [](const Object* a, const Object* b) { return a->pose.pos.z < b->pose.pos.z; });
+        for (const auto* support : stack) {
+            const auto& tier = support->pose;
             anchor->yaw = tier.yaw;
             if (tier.pos.z > anchor->pos.z + .001) {
                 break;
             }
-            anchor->pos.z = std::max(anchor->pos.z, tier.pos.z + railRise);
+            anchor->pos.z = std::max(anchor->pos.z, tier.pos.z + levelHeight(support->key));
         }
     }
     return anchor;
@@ -624,30 +641,139 @@ bool Sandbox::raiseLedgeItems(Layout& layout) const {
     return changed;
 }
 
+// Loaded and empty toys have identical sockets and cursors. Keep the original
+// intact until drop so cancelling, saving mid-drag and undo all retain one crate.
+bool Sandbox::takeCargo(Id id) {
+    const auto* source = state.get(id);
+    if (holding() || !source || !carriesCrate(source->key)) {
+        return false;
+    }
+    if (source->running) {
+        notice("Stop the cargo truck first");
+        return false;
+    }
+    if (!retrieve("alpine.crate")) {
+        return false;
+    }
+    cargoSource = id;
+    project();
+    notice("Place the crate on a truck, at the lodge or on the floor");
+    return true;
+}
+
+bool Sandbox::aimCargo(const Hit& hit) {
+    const auto* destination = state.get(hit.id);
+    if (!destination || hit.distance > (fly ? 1000 : 310) ||
+        (!cargoTruck(destination->key) && !alpineLodge(destination->key))) {
+        return false;
+    }
+    const bool truck = cargoTruck(destination->key);
+    const Part model = part(*destination);
+    const Vec3 seat =
+        truck ? Vec3{-3.5, 0, 4 * metric::vehicleScale} : Vec3{20.5, 8.5, 26 * metric::verticalScale};
+    Proposal p;
+    p.object = ghost.object;
+    p.pitch = model.pitch;
+    p.object.pose = {model.pose.world(untilt(seat, -model.pitch, 0)), model.pose.yaw};
+    if (destination->running) {
+        p.reason = "Stop the truck first";
+    } else if (carriesCrate(destination->key) && cargoSource != hit.id) {
+        p.reason = truck ? "Truck full" : "Empty the tray first";
+    } else {
+        p.valid = true;
+        p.seated = true;
+        cargoDestination = hit.id;
+    }
+    ghost = std::move(p);
+    return true;
+}
+
+bool Sandbox::deliverCargo(const Object& crate) {
+    auto* target = active(cargoDestination);
+    if (!target) {
+        return false;
+    }
+    if (cargoDestination != cargoSource) {
+        checkpoint();
+        if (cargoSource) {
+            auto& source = state.objects.at(cargoSource);
+            source.key = cargoTruck(source.key) ? "alpine.empty" : "alpine.lodge";
+        } else if (crate.id) {
+            const auto old = state.objects.at(crate.id);
+            state.objects.erase(crate.id);
+            settleAbove(old);
+        }
+        target->key = cargoTruck(target->key) ? "alpine.truck" : "alpine.tray";
+    }
+    selected = target->id;
+    const bool truck = cargoTruck(target->key);
+    clearHand();
+    rebuild();
+    notice(truck ? "Truck loaded" : "Crate delivered to the tray below");
+    return true;
+}
+
 void Sandbox::project() {
     Object o = ghost.object;
+    if (!heldStrut.empty()) {
+        o.key = heldStrut;
+    }
     const Vec3 dir = view.forward();
     const Hit h = trace(view.pos, dir, o.id, !o.vehicle(), o.rail() || o.vehicle());
     const double limit = fly ? 1000 : 310;
     const bool aiming = magnet && !reach && !nudge.length();
     const bool bridge = isBridge(o.key);
-    if (paste.empty() && aiming && o.rail() && o.key != "tower") {
+    cargoDestination = 0;
+    if (paste.empty() && aiming && o.key == "alpine.crate" && aimCargo(trace(view.pos, dir, o.id))) {
+        return;
+    }
+    // Bare mountains only offer a placement pose. Their shelf never consumes
+    // a graph socket and cannot carry a vehicle until actual track is fitted.
+    if (paste.empty() && aiming && !raise && mountainBase(o.key)) {
+        const double height = summitHeight(o.key);
+        if (const auto joint =
+                graph.aimedPort(view.pos, dir, std::min(limit, h.distance), o.id, "standard", height)) {
+            o.pose = {joint->pos - Vec3{0, 0, height}, joint->yaw};
+            ghost = propose(o, true);
+            ghost.seated = true;
+            return;
+        }
+    }
+    if (const auto* mountain = state.get(h.id); paste.empty() && aiming && !raise && h.distance <= limit &&
+                                                mountain && mountainBase(mountain->key) && o.rail() &&
+                                                !floorStructure(o.key)) {
+        const auto summit = summitPose(*mountain);
+        const auto& def = rails().at(o.key);
+        const auto& path = def.paths.front();
+        const bool approach = mountainRamp(o.key) && std::abs(def.ports[path.to].pos.z - summit.pos.z) < .001;
+        const auto& entry = def.ports[approach || flipped ? path.to : path.from];
+        if (approach || !graph.nearest(summit.world({4, 0, 0}), 1.)) {
+            o.pose = attach({summit.pos, summit.yaw + (approach ? 180 : 0)}, entry);
+            ghost = propose(o, true);
+            ghost.seated = true;
+            return;
+        }
+    }
+    if (paste.empty() && aiming && o.rail() && !isTower(o.key)) {
         const auto& def = rails().at(o.key);
         const auto& primary = def.paths.front();
-        const auto& entry = def.ports[flipped ? primary.to : primary.from];
+        const bool fromTop = flipped || o.key == "alpine.end";
+        const auto& entry = def.ports[fromTop ? primary.to : primary.from];
         const double range = std::min(limit, h.distance);
         // A floor projection loses an entire storey and shifts the cursor
         // sideways. Mate to the actual open socket before applying the grid.
         const std::optional<double> height =
-            raise ? std::optional<double>(raise + (bridge ? railRise : entry.pos.z)) : std::nullopt;
+            raise ? std::optional<double>(raise + (bridge ? levelHeight(o.key) : entry.pos.z)) : std::nullopt;
         const auto socket = graph.aimedPort(view.pos, dir, range, o.id, entry.type, height);
         if (socket && (socket->pos.z > .001 || (flipped && !isIncline(o.key)))) {
             const auto& path = incomingRoute(def, socket->pos.z);
-            o.pose = attach(*socket, def.ports[flipped ? path.to : path.from]);
+            o.pose =
+                attach(*socket,
+                       def.ports[(fromTop || (alpineCurl(o.key) && socket->pos.z > .001)) ? path.to : path.from]);
             ghost = propose(o, true);
             return;
         }
-        if (!raise && !socket) {
+        if (!raise && !socket && !floorStructure(o.key)) {
             if (const auto seat = strutTop(range)) {
                 o.pose = onTrestle(*seat, o.key, spin - (o.id ? state.objects.at(o.id).pose.yaw : 0.));
                 if (flipped) {
@@ -659,7 +785,10 @@ void Sandbox::project() {
             }
         }
     }
-    Vec3 target = view.pos + dir * std::clamp(std::min(h.distance, limit) + reach, 25., limit);
+    // A build camera can sit between stacked lines. A minimum reach of
+    // 25 cm would project the held train through the rail under the cursor.
+    const double minReach = o.vehicle() ? 0. : 25.;
+    Vec3 target = view.pos + dir * std::clamp(std::min(h.distance, limit) + reach, minReach, limit);
     if (!o.vehicle()) {
         double floor = 0;
         // The collision slab sits a millimetre below the visible floorboards.
@@ -673,7 +802,7 @@ void Sandbox::project() {
             if (support && support->bin()) {
                 floor = support->pose.pos.z + 34;
             } else if (support && support->strut()) {
-                floor = support->pose.pos.z + railRise;
+                floor = support->pose.pos.z + levelHeight(support->key);
             }
         }
         target.z = floor;
@@ -704,14 +833,14 @@ void Sandbox::project() {
         projectPaste(target + nudge + Vec3{0, 0, raise}, aligned);
         return;
     }
-    o.pose = {target + nudge + Vec3{0, 0, raise + (bridge ? railRise : 0)}, spin};
+    o.pose = {target + nudge + Vec3{0, 0, raise + (bridge ? levelHeight(o.key) : 0)}, spin};
     if (flipped) {
         // Even away from a socket, keep the chosen end under the cursor.
         const auto& def = rails().at(o.key);
         const auto& entry = def.ports[def.paths.front().to];
         o.pose = attach({o.pose.pos + Vec3{0, 0, entry.pos.z}, spin}, entry);
     }
-    if (o.key == "tower") {
+    if (isTower(o.key)) {
         // Aim with the centre of the arch. The model origin remains at the
         // end of its footprint so saved poses and upper sockets stay fixed.
         Vec3 center = o.pose.pos;
@@ -736,7 +865,28 @@ void Sandbox::project() {
         std::optional<Pose> joint;
         if (auto anchor = strutTarget(o.id, joint)) {
             o.pose = *anchor;
+            // Work from the actual surface or existing stack, not the room floor.
+            // A classic summit is three modern tiers plus a single short foot.
+            const double gap = joint ? joint->pos.z - anchor->pos.z : 0.;
+            const auto wholeTiers = [](double h) {
+                return h >= metric::rise - .001 && std::abs(std::remainder(h, metric::rise)) < .001;
+            };
+            const bool addFoot = o.key != "metric.plinth" && (!o.id || levelHeight(o.key) == metric::rise) &&
+                                 wholeTiers(gap - metric::plinth);
+            if (!o.id && (addFoot || wholeTiers(gap)) && levelHeight(o.key) == railRise) {
+                o.key = "metric." + o.key;
+            }
+            if (addFoot) {
+                o.pose.pos.z += metric::plinth;
+            }
             ghost = propose(o, true);
+            if (addFoot) {
+                ghost.platform = *anchor;
+                if (!propose({o.id, "metric.plinth", *anchor}, true).valid) {
+                    ghost.valid = false;
+                    ghost.reason = "Clear the platform base";
+                }
+            }
             ghost.joint = joint;
             ghost.seated = true;
             return;
@@ -754,41 +904,66 @@ bool Sandbox::retrieve(const std::string& key, Id moving) {
     o.role = catalogue.at(key).role;
     if (moving) {
         auto it = state.objects.find(moving);
-        if (it == state.objects.end() || railFamily(it->second.key) != railFamily(key)) {
+        if (it == state.objects.end() || stockKey(it->second.key) != stockKey(key)) {
             return false;
         }
         o = it->second;
         // The old and current mountain ramps share one inventory slot.
         // A stored ramp may be reissued in either radius on request.
-        if (o.stored && catalogue.at(key).onePerLayout) {
+        if (o.stored && catalogue.at(key).onePerLayout && !alpineLodge(key) && !alpineCurl(key)) {
             o.key = key;
         }
         if (!o.stored && o.rail() && occupied(moving)) {
             notice("Move the train off this track first");
             return false;
         }
-        if (o.parent) {
-            notice("Uncouple this car first");
-            return false;
-        }
-        for (auto& [id, v] : state.objects) {
-            if (v.parent == moving) {
-                notice("Uncouple the carriages first");
-                return false;
-            }
-        }
+        // A single picked car travels loose. The other cars stay in the
+        // original layout until placement succeeds.
+        o.parent = 0;
     }
     panel = Panel::None;
     watch = 0;
     clearHand();
     clearMarks();
     ghost.object = o;
+    if (o.strut() && !o.id) {
+        heldStrut = o.key;
+    }
     spin = o.vehicle() ? (o.at.facing < 0 ? 180 : 0) : o.pose.yaw;
     ghost.object.stored = false;
     ghost.object.running = false;
     ghost.object.speedBias = ghost.object.roll = 0;
     toastTime = 0;
     project();
+    return true;
+}
+
+// Preserve the rail ID and local distances so a train at the old summit
+// stays seated. A single undo recovers the original bundled mountain.
+bool Sandbox::releaseSummit(Id id) {
+    Object* old = active(id);
+    if (!old || old->key != "mountain" || holding() || state.next > 8192) {
+        return false;
+    }
+    if (const auto* existing = limitedPiece("mountain.base"); existing && !existing->stored) {
+        notice("Store the other classic base first");
+        return false;
+    }
+    Object support{0, "mountain.base", old->pose};
+    if (!resolveStock(support.key, support.id)) {
+        return false;
+    }
+    checkpoint();
+    if (!support.id) {
+        support.id = state.next++;
+    }
+    state.objects[support.id] = support;
+    old->key = "mountain.stop";
+    old->pose = summitPose(support);
+    clearMarks();
+    selected = lastTrack = id;
+    rebuild();
+    notice("Summit track detached     /     E  move     Del  store");
     return true;
 }
 
@@ -800,7 +975,7 @@ bool Sandbox::releasePlatforms(Id id, bool fitAll) {
     if (!station || !grandStation(station->key) || holding()) {
         return false;
     }
-    const bool bundled = station->key == "grand.station";
+    const bool bundled = mouldKey(station->key) == "grand.station";
     const auto& platforms = rails().at("grand.station").ports;
     std::vector<Object> tracks;
     auto add = [&](Vec3 offset) {
@@ -834,7 +1009,7 @@ bool Sandbox::releasePlatforms(Id id, bool fitAll) {
     }
     checkpoint();
     if (bundled) {
-        station->key = "grand.hall";
+        station->key = station->key.starts_with("metric.") ? "metric.grand.hall" : "grand.hall";
         for (auto& [other, car] : state.objects) {
             if (!car.stored && car.vehicle() && car.at.id == id) {
                 if (car.at.path < 2) {
@@ -907,11 +1082,30 @@ bool Sandbox::commit(Proposal placement) {
     if (!resolveStock(placement.object.key, placement.object.id)) {
         return false;
     }
-    if (!placement.object.id && state.next > 8192) {
+    // F can also bring a stored kit part back. Keep its cargo or tip setting.
+    if (placement.object.id && (alpineLodge(placement.object.key) || alpineCurl(placement.object.key))) {
+        const auto& stored = state.objects.at(placement.object.id);
+        if (stored.stored) {
+            placement.object.key = stored.key;
+        }
+    }
+    if (placement.object.key == "alpine.crate" && cargoDestination) {
+        return deliverCargo(placement.object);
+    }
+    const int newObjects = int(!placement.object.id) + int(placement.platform.has_value());
+    if (state.next + newObjects > 8193) {
         notice("Layout is full");
         return false;
     }
     checkpoint();
+    if (placement.platform) {
+        const Id id = state.next++;
+        state.objects.emplace(id, Object{id, "metric.plinth", *placement.platform});
+    }
+    if (cargoSource) {
+        auto& origin = state.objects.at(cargoSource);
+        origin.key = cargoTruck(origin.key) ? "alpine.empty" : "alpine.lodge";
+    }
     auto& o = placement.object;
     std::optional<Object> old;
     if (!o.id) {
@@ -920,20 +1114,25 @@ bool Sandbox::commit(Proposal placement) {
         old = state.objects.at(o.id);
     }
     state.objects[o.id] = o;
+    if (old && o.vehicle()) {
+        separateVehicles({o.id});
+    }
     if (old && !old->rail() && !old->vehicle()) {
         settleAbove(*old);
     }
     clearMarks();
     selected = o.id;
-    if (o.rail()) {
+    if (o.rail() || mountainBase(o.key)) {
         lastTrack = o.id;
     }
     clearHand();
     rebuild(o.rail() ? o.id : 0);
-    if (o.vehicle()) {
+    if (o.key == "alpine.truck") {
+        notice("T  start truck     /     Right-click  take cargo crate");
+    } else if (o.vehicle()) {
         notice(o.motor() ? "T  start motor     /     V  camera" : "K  couple behind a locomotive");
     } else if (selectablePaths(o.key)) {
-        // Continue the line just connected, including either upper axis of the tower.
+        // Continue the line just connected, including any of the tower's three routes.
         const auto& paths = rails().at(o.key).paths;
         int route = 0;
         for (int i = 0; i < static_cast<int>(paths.size()); ++i) {
@@ -943,9 +1142,17 @@ bool Sandbox::commit(Proposal placement) {
             }
         }
         selectPath(o, route);
+    } else if (o.key == "metric.plinth") {
+        notice("F  stack three struts to reach the classic summit");
     } else if (o.strut()) {
         notice("F  stack another strut");
-    } else if (railFamily(o.key) == "incline.mountain" && !linked(o.id, 1)) {
+    } else if (alpineCurl(o.key)) {
+        notice("F  add tunnel hill     /     E  switch the lower end");
+    } else if (o.key == "alpine.hill") {
+        notice("F  add the summit incline");
+    } else if (mountainBase(o.key)) {
+        notice("F  add green end stop     /     Hold a track and press F to continue");
+    } else if (mountainRamp(o.key) && !linked(o.id, 1)) {
         notice("F  add the Mountain at the summit");
     } else if (o.key == "mountain") {
         notice(linked(o.id, 0) ? "Summit stop     /     X  reverse     T  restart" : "F  add Mountain incline");
@@ -972,15 +1179,16 @@ void Sandbox::selectPath(const Object& track, int index) {
     buildPath = index;
     const bool across = (index == 0) != (railProfile(track.key) == "crossing");
     static const char* platforms[] = {"Platform 1", "Platform 2", "Upper track"};
+    static const char* towerRoutes[] = {"Middle across arch", "Middle along arch", "Top arch"};
     static const char* junction[] = {"Left curve", "Right curve", "Across junction"};
-    const std::string label = isThreeWay(track.key)       ? forkRoutes[index]
-                              : isTee(track.key)          ? junction[index]
-                              : track.key == "grand.hall" ? "Upper track"
-                              : track.key == "tower"      ? (index == 0 ? "Upper across arch" : "Upper along arch")
-                              : tunnelHill(track.key)     ? (index == 0 ? "Lower track" : "Upper track")
-                              : track.key == "grand.station" ? platforms[index]
-                              : track.key == "city"          ? (index == 0 ? "Through arch" : "Across plaza")
-                                                             : (across ? "Across" : "Along");
+    const std::string label = isThreeWay(track.key)                 ? forkRoutes[index]
+                              : isTee(track.key)                    ? junction[index]
+                              : mouldKey(track.key) == "grand.hall" ? "Upper track"
+                              : isTower(track.key)                  ? towerRoutes[index]
+                              : tunnelHill(track.key)               ? (index == 0 ? "Lower track" : "Upper track")
+                              : mouldKey(track.key) == "grand.station" ? platforms[index]
+                              : track.key == "city" ? (index == 0 ? "Through arch" : "Across plaza")
+                                                    : (across ? "Across" : "Along");
     notice(label + "     /     F  extend     RMB  choose track");
 }
 
@@ -993,17 +1201,38 @@ bool Sandbox::extend(bool flip) {
     if (picked && picked->strut() && isBridge(ghost.object.key) && !ghost.object.id) {
         Object span = ghost.object;
         Pose seat = picked->pose;
-        seat.pos.z += railRise;
+        seat.pos.z += levelHeight(picked->key);
         span.pose = onTrestle(seat, span.key, spin + (flip ? 180. : 0.));
         return commit(propose(span, true));
     }
     if (picked && picked->strut() && (!holding() || (ghost.object.strut() && !ghost.object.id))) {
-        Object next{0, holding() ? ghost.object.key : picked->key, picked->pose};
-        next.pose.pos.z += railRise;
+        const auto& stack = picked->key == "metric.plinth" ? std::string("metric.strut") : picked->key;
+        Object next{0, holding() ? ghost.object.key : stack, picked->pose};
+        next.pose.pos.z += levelHeight(picked->key);
         return commit(propose(next, true));
     }
     const Object* base = state.get(lastTrack);
-    if (!base || !base->rail() || (holding() && (!ghost.object.rail() || state.get(ghost.object.id)))) {
+    if (!base || (holding() && state.get(ghost.object.id))) {
+        return false;
+    }
+    if (mountainBase(base->key)) {
+        if (holding() && !ghost.object.rail()) {
+            return false;
+        }
+        const auto summit = summitPose(*base);
+        const auto ramp = alpineLodge(base->key) ? "alpine.ramp" : "incline.mountain";
+        Object top{0, holding() ? ghost.object.key : (flip ? ramp : "mountain.stop")};
+        const auto& def = rails().at(top.key);
+        const auto& path = def.paths.front();
+        const bool approach = mountainRamp(top.key) && std::abs(def.ports[path.to].pos.z - summit.pos.z) < .001;
+        const int entry = approach || flipped || (holding() && flip) ? path.to : path.from;
+        if (entry < 0) {
+            return false;
+        }
+        top.pose = attach({summit.pos, summit.yaw + (approach ? 180 : 0)}, def.ports[entry]);
+        return commit(propose(top, true));
+    }
+    if (!base->rail() || (holding() && !ghost.object.rail() && !mountainBase(ghost.object.key))) {
         return false;
     }
     const RailDef& source = rails().at(base->key);
@@ -1019,29 +1248,54 @@ bool Sandbox::extend(bool flip) {
         return false;
     }
     const Port& out = source.ports.at(exit);
+    if (out.type == "capped") {
+        notice("Open the lower connector with E first");
+        return false;
+    }
+    const Pose joint{base->pose.world(out.pos), base->pose.yaw + out.yaw};
+    const bool classic = std::abs(joint.pos.z - mountainRise) < .001;
+    const bool low = std::abs(joint.pos.z - metric::summit) < .001;
+    // First F fits scenery beneath a crest. Selecting the crest again or
+    // holding a rail lets the player continue above that same scenery.
+    const bool offerBase = !holding() && exit == path.to && mountainRamp(base->key) && (classic || low);
     std::string key = selectablePaths(base->key) ? (grayTrack(base->key) ? "gray.short" : "short") : base->key;
-    if (out.type == "summit") {
-        key = base->key == "mountain" ? "incline.mountain" : "mountain";
+    if (offerBase || (holding() && mountainBase(ghost.object.key))) {
+        const auto name = holding() ? ghost.object.key : (classic ? "mountain.base" : "alpine.lodge");
+        const auto* existing = limitedPiece(name);
+        if (!existing || existing->stored || holding() ||
+            (summitPose(*existing).pos - joint.pos).length() > .001) {
+            if (std::abs(summitHeight(name) - joint.pos.z) > .001) {
+                notice("Match the summit height first");
+                return false;
+            }
+            Object scenery{0, name, {{joint.pos.x, joint.pos.y, 0}, joint.yaw}};
+            return commit(propose(scenery, true));
+        }
+        key = "mountain.stop";
+    }
+    bool descend = false;
+    if (alpineCurl(base->key)) {
+        key = exit == 1 ? "alpine.hill" : "metric.standard";
+    } else if (base->key == "alpine.hill") {
+        key = exit == 1 ? "alpine.approach" : "alpine.end";
+        descend = exit == 0;
+    } else if (base->key == "alpine.approach" && exit == 0) {
+        key = "alpine.hill";
+        descend = true;
+    } else if (base->key == "mountain") {
+        key = "incline.mountain";
+        descend = true;
     }
     Object o{0, holding() ? ghost.object.key : key};
     const auto& def = rails().at(o.key);
-    const auto& incoming = incomingRoute(def, base->pose.world(out.pos).z);
-    // Repeating a descent or turn should keep going in the same direction.
-    const bool reversed = !holding() && canFlipTrack(o.key) && exit == path.from;
-    const bool summit = railFamily(o.key) == "incline.mountain" && out.type == "summit";
-    const int entry = (flip || flipped || reversed || summit) ? incoming.to : incoming.from;
-    if (entry < 0) {
+    const auto& incoming = incomingRoute(def, joint.pos.z);
+    const bool reversed = !holding() && (descend || (canFlipTrack(o.key) && exit == path.from));
+    const int entry = (flip || flipped || reversed) ? incoming.to : incoming.from;
+    if (entry < 0 || def.ports[entry].type != out.type) {
         return false;
     }
-    const auto& port = def.ports.at(entry);
-    if (port.type != out.type) {
-        return false;
-    }
-    o.pose = attach({base->pose.world(out.pos), base->pose.yaw + out.yaw, out.type}, port);
+    o.pose = attach({joint.pos, joint.yaw, out.type}, def.ports[entry]);
     Proposal p = propose(o, true);
-    if (!p.connections) {
-        return false;
-    }
-    return commit(p);
+    return p.connections && commit(p);
 }
 } // namespace play

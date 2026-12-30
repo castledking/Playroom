@@ -1,6 +1,6 @@
 # Playroom
 
-**Version 0.3.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a two-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
+**Version 0.3.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a three-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
 
 ![Grand Tour R40 with trains on the upper and lower circuits](Docs/Screenshots/RailFitOverview.png)
 
@@ -136,16 +136,17 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Pause, go back, cancel a held piece or leave train view | Esc |
 | Show controls | H or the pause menu |
 | Quick retrieval | 1 curve, 2 short, 3 long, 4 engine, 5 carriage |
-| Building shortcuts | 6 half straight, 7 double tower, 8 strut, 9 red suspension bridge, 0 blue suspension bridge |
+| Building shortcuts | 6 half straight, 7 clock tower, 8 strut, 9 red suspension bridge, 0 blue suspension bridge |
 | Pick up a bin, switch or vehicle | Right-click, select Pick up. E performs the primary action |
 | Place or cancel | Left-click or Enter to place. Right-click or Esc to cancel. Red means the position is invalid |
 | Keep building with the same toy | Shift+click or Shift+Enter places a fresh copy and keeps the next one ready. Moving an existing object or placing a limited piece ends placement |
 | Turn, change reach, nudge on room axes | Q / R, wheel, arrows. Hold Shift for finer steps |
-| Adjust height, reset adjustments | Page Up / Down in 12 cm steps, Shift for 1 cm, Home to reset reach and offsets |
+| Adjust height, reset adjustments | Page Up / Down by one level (10.2 cm or classic 12 cm), Shift for 1 cm, Home to reset reach and offsets |
 | Toggle 5 cm grid or endpoint magnet | G or M while holding a piece |
 | Reverse the placement end of a held incline or curve | X to descend or change the direction of the turn |
 | Extend selected track with the held piece or repeat the last track | F continues a descent or turn. Shift+F connects the far end first |
 | Add or remove individual objects from a selection | Ctrl+left-click. Right-click for group actions. Esc or click empty floor to clear |
+| Move a train without its track | Ctrl+Shift+click any car for the whole train, or Ctrl+click individual cars. E to lift |
 | Select a connected railway, its supports and trains | Ctrl+Shift+left-click a track. Click the end you want to snap first |
 | Pick up a selection | E, then Q / R to rotate, left-click to place, Esc to cancel |
 | Copy and paste | Ctrl+C, Ctrl+V. Aim, rotate with Q / R, then click to place the whole group |
@@ -162,19 +163,27 @@ Use **+** and **−** to set the cruising speed. The HUD shows that setting when
 
 Cars stay upright at speeds up to 27 cm/s. Above that, each car leans toward the outside of its turn by up to 3.5°. Press **V** twice for the cab camera, which follows half the lean. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
 
+### Moving a train
+
+Aim at a single vehicle and press **E** to lift just that vehicle. For the whole train, **Ctrl+Shift+click** any car and press **E**. **Ctrl+click** adds or removes individual cars. The first car you clicked follows your aim. Point at another track, use **Q** or **R** to face the other way and click to put the cars down. Leave room for the cars on both sides of the one you grabbed.
+
+The train starts stopped at its destination. Couplings stay intact along an uninterrupted chain back to a selected engine. Cars separated from their engine become loose. **Esc** cancels the move with the original couplings intact. **Ctrl+Z** restores the whole move.
+
 ### Editing a group
 
 Ctrl+click each piece to include it. A plain click can also start the selection. Mint outlines and a count show which objects are selected. Press **E** to pick them up together. Aim the first selected piece at an open joint to snap the group, or press **M** for free placement. Rotation and height adjustments keep the pieces together. One undo reverses the whole edit.
 
-Use **Ctrl+Shift+click** on an end track to pick out a whole connected line, including stacked supports at its joints. Ctrl+click to adjust the selection before moving it. Include the track under each train and all coupled cars. Delete returns the group to storage. Ctrl+D previews a duplicate immediately. Ctrl+C keeps a copy for repeated Ctrl+V placements.
+Use **Ctrl+Shift+click** on an end track to pick out a whole connected line, including stacked supports at its joints. Ctrl+click to adjust the selection before moving it. When moving trains together with scenery, include the track under each vehicle. Delete returns the group to storage. Ctrl+D previews a duplicate immediately. Ctrl+C keeps a copy for repeated Ctrl+V placements.
 
-Include the track under each vehicle when copying a train with other objects. Copies start stopped and retain couplings to copied locomotives. A vehicle copied alone can be placed on a different track. Deselect one-per-layout pieces before copying. Move or include trains before deleting their track.
+Include the track under each vehicle when copying a train with other objects. Copies start stopped and retain couplings to copied locomotives. A selection containing only vehicles can be placed on a different track. Deselect one-per-layout pieces before copying. Move or include trains before deleting their track.
 
 ### Fitting track together
 
 Each open end has a rectangular tab and an empty slot. When two tracks snap together, the tabs keep their own colours and the outline marks the joint. When holding a strut, aim at a raised joint. Two arrows point to the seam and the HUD reads **Snapped · Joint**. Existing layouts get these markings automatically.
 
-The standard 45° and 90° curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
+The catalogue has **7.62, 15.24 and 22.86 cm** straights and **90°** curves with provisional **15.24 and 22.86 cm** radii. See [Mountain Set and track dimensions](Docs/MountainSet.md) for the measurement sources.
+
+The classic 45° and 90° curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
 
 - Two 45° curves move the line 40 cm forward and 40 cm sideways. A curved incline covers the same ground and finishes 12 cm higher.
 - Four curves reverse direction with 80 cm between track centres. Two long straights span that distance. Eight curves close a circle.
@@ -192,16 +201,19 @@ Older layouts retain their original geometry. To repair one, open **Tab** and se
 
 Use the blue tote for structures or press **Tab** and type a few words in any order.
 
-Each layout has **one Double tower, one Mountain and one Mountain incline**. The catalogue shows how many are available. Use **E** to reposition one or **Delete** to return it to storage. The tote, quick keys, catalogue and **F** all draw from the same supply.
+The clock tower, classic mountain, curved Mountain incline and individual alpine landmarks are limited pieces. The catalogue shows how many are available. Use **E** to reposition one or **Delete** to return it to storage. The tote, quick keys, catalogue and **F** all draw from the same supply.
 
 - **Standard turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
-- **Double tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
-- **Upper crossing** has four sockets. Press **2** or **3**, aim at an open track end on the second storey and click. You can build the whole upper line with no struts. For a hidden exit, right-click the tower and press **2** to build across the arch or **3** to build parallel to it. Retrieve a track and press **F** to attach it.
-- **Inclines** climb 12 cm. Search for `curved left` or `curved right` for a climbing quarter turn. Aim at a raised joint and press **X** to preview the descent. Click to place it, then press **F** to keep descending. You can also use **Shift+F** with a fresh incline to connect its high end first. Struts targeting a joint over the phone ledge stack from the shelf. Raised straights and curves gain blue railings automatically.
-- **Struts** are optional. Press **8**, aim at a raised joint and click. Each strut has two legs with room for a lower train between them. **F** stacks another 12 cm strut. Moving or removing one leaves the rails where they are.
-- **Bridges** start 12 cm above the floor with four attached piers. For a higher bridge, place a strut with **8**, then press **9** for red or **0** for blue. Aim at the top of the strut and click, or use **F** with the strut selected. **Shift+F** sends the span the opposite way. Press **8** again, aim at either hanging foot at the far end and click to [slide the second strut underneath](Docs/Screenshots/BridgeFootSnap.png). The truss bridge works the same way. **Page Down** allows a flat span at floor level.
+- **Clock tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
+- **Middle crossing** has four sockets. The **top arch** adds two more sockets one level higher. Press **2** or **3**, aim at an open track end on the second storey and click. You can build the whole upper line with no struts. For a hidden exit, right-click the tower and choose either middle track or **Build from top arch**. Retrieve a track and press **F** to attach it.
+- **Straight inclines** climb 10.2 cm over 38.1 cm. Existing layouts keep their classic 12 cm pieces. Search for `curved left` or `curved right` for a climbing quarter turn. Aim at a raised joint and press **X** to preview the descent. Click to place it, then press **F** to keep descending. You can also use **Shift+F** with a fresh incline to connect its high end first. Struts targeting a joint over the phone ledge stack from the shelf. Raised straights and curves gain blue railings automatically.
+- **Struts** are optional. Press **8**, aim at a raised joint and click. Each strut has two legs with room for a lower train between them. **F** stacks another matching strut. Moving or removing one leaves the rails where they are.
+- **Bridges** start one level above the floor with four attached piers. For a higher bridge, place a strut with **8**, then press **9** for red or **0** for blue. Aim at the top of the strut and click, or use **F** with the strut selected. **Shift+F** sends the span the opposite way. Press **8** again, aim at either hanging foot at the far end and click to [slide the second strut underneath](Docs/Screenshots/BridgeFootSnap.png). The truss bridge works the same way. **Page Down** allows a flat span at floor level.
 - **Tunnel hills** carry a straight or curved track above an independent straight tunnel. Attach a hill to a ramp crest with **F** to connect its upper track. Right-click the hill to choose the other line.
-- **Mountain incline** climbs three levels in a half turn. Place it and press **F** to snap the Mountain onto its summit. The train stops at the chalet. Press **X** then **T** to send it back down.
+- **Mountain incline** makes a half turn up to the classic 36 cm summit. The straight **Mountain ramp** runs 45.72 cm, one short track longer than a normal incline. Choose the 36 cm rise for the classic chalet or the 20.4 cm rise for the cargo lodge.
+- **Bare summits** accept a separate rail. Place a ramp and press **F** to add its mountain. Press **F** again for the green **Mountain end stop**, or hold a track and press **F** to continue across the summit. On an older mountain, right-click and choose **Detach summit track** to edit it separately.
+- **Mountain platform** appears automatically when you aim a strut at a 36 cm divider with the magnet on. Look for **Joint + platform**. Click once to place the 5.4 cm base and a 10.2 cm strut, then press **F** twice to finish the stack. An occupied base turns the preview red. The platform also appears separately in the structures tote.
+- **Mountain curl** stands on the floor. Press **E** to open or cap its lower connector. Use **F** three times to fit the tunnel hill, approach ramp and cargo lodge. Right-click the stopped cargo truck and choose **Take cargo crate**. Click the lodge to send the crate down the chute. Take it from the bottom tray with **E** and click the truck to reload.
 
 ![A locomotive on the lower line between two struts carrying a suspension bridge](Docs/Screenshots/StackedBridge.png)
 

@@ -90,6 +90,8 @@ Each train holds a cursor with piece ID, path index, distance and facing. Each c
 
 The signed motor setting is the cruising speed. Each step averages the vertical component of the unit tangent under each vehicle, giving the motor car 1.5 times the mass of a coach. The toy drivetrain uses an effective gravitational acceleration of 180 cm/s² along the grade. Downhill acceleration scales by `1 − (speed / 110)²`, so even the slowest setting picks up speed and long drops approach 110 cm/s smoothly. Gravity also spends excess speed on the next climb before the geared motor takes over. Under power, torque maintains at least 48% of cruise speed uphill.
 
+A vehicles-only move records the grabbed car and signed positions along the train. The placement preview advances the other cars outward along the destination graph in 16 cm steps. It checks the track ends, occupied positions and short loops before committing. Couplings survive where the selected chain reaches a selected locomotive. A partial move releases the broken links in the same undo checkpoint as placement. Cancelling leaves the original chain intact.
+
 The simulation applies half a velocity update at each end of the move. Substeps keep travel within 0.75 cm even on long descents so cars follow each other through points and stop close to buffers. All coupled vehicles advance by the same signed arc distance. On level track, speed returns to cruise with a 1.35 second time constant and extra quadratic drag above cruise. Stops, reversals and loading a save clear the adjustment.
 
 Each car leans outward in proportion to lateral acceleration estimated from its change in heading over the committed step. The effect fades in between 27 and 45 cm/s, with a maximum of 3.5 degrees. The cab camera follows half the roll and the chase camera stays level. The shared frame supplies body roll to both renderers and picking. Wheels, underframes and couplers keep the track pitch and yaw without leaning.
@@ -110,7 +112,9 @@ The Unreal mesh builder sweeps a bevelled profile along the train path, includin
 
 ### Elevated railway
 
-The 10 cm half straight shares its length with the lead into a turnout branch. Ordinary inclines climb one 12 cm course. The 90° climbing curves share the 40 cm radius of the standard curves. The 180° Mountain incline climbs 36 cm and its high socket uses the `summit` compatibility group. The chalet has a terminal path that admits a train and lets it back out. The buffers and summit use the same open-end stop logic.
+The 10 cm half straight shares its length with the lead into a turnout branch. The classic incline rises 12 cm in 40 cm. The metric incline rises 10.2 cm in 38.1 cm. Separate keys preserve existing socket positions. The 90° climbing curves use a 40 cm radius.
+
+The classic 180° Mountain incline and the straight 36 cm Mountain ramp both end in a standard port. The two bare mountain models supply a shelf placement pose with no graph edges. A separate green end stop provides a terminal path, or a regular track continues through. Detaching an older integrated summit keeps the rail ID and cursor positions on the stop. See [Mountain Set](MountainSet.md) for the lower lodge, cargo and approach geometry.
 
 Gray tracks copy the stock route definitions at registration. The independent `gray.*` keys preserve finish through saves, the catalogue and the storage library. `railProfile` selects the same geometry, camera angles and placement controls as the original profile. `railFamily` still distinguishes legacy radius variants for inventory and migration.
 
@@ -120,18 +124,21 @@ Releasing the station platforms changes `grand.station` into `grand.hall` and tw
 
 The Rainbow Bridge has a static deck and a single moving light overlay per occupied bridge. Its Unreal point light is pooled. A passing coach keeps the lamps lit after the locomotive leaves. Integral bridge bearings that would intrude into a lower rail are hidden when the layout changes.
 
-The tower stands at Z = 0. Its arch is centred at local (10, 0, 0) and contributes no track. With the magnet on, the centre follows the closest floor spline and the walls align with its tangent. The graph checks the walls and overhead clearance separately, so the floor line can pass through at any point along a piece. The two paths belong to the upper crossing.
+The tower stands at Z = 0. Its arch is centred at local (10, 0, 0) and contributes no track. With the magnet on, the centre follows the closest floor spline and the walls align with its tangent. The graph checks the walls and overhead clearance separately, so the floor line can pass through at any point along a piece. The middle crossing and top arch have three independent paths. A level is 10.2 cm for the metric tower and 12 cm for the classic tower.
 
 | Path | Sockets | Travel |
 | --- | --- | --- |
-| 0 | 0, 1 | Across the arch along Y at Z = 12 cm |
-| 1 | 2, 3 | Parallel to the arch along X at Z = 12 cm |
+| 0 | 0, 1 | Across the arch along Y, one level up |
+| 1 | 2, 3 | Parallel to the arch along X, one level up |
+| 2 | 4, 5 | Across the top arch along Y, two levels up |
 
-Each line is bidirectional. The upper lines intersect at their midpoints with no junction socket there. The build menu selects a path for extension and leaves train routing alone. The tunnel hills each own a lower path 0 and an upper path 1. The graph reserves space for masonry, terrain and rooflines. Rolling stock checks height before applying separation or coupling so a train underneath can pass one overhead.
+Each line is bidirectional. The middle lines intersect at their midpoints with no junction socket there. The build menu selects a path for extension and leaves train routing alone. The tunnel hills each own a lower path 0 and an upper path 1. The graph reserves space for masonry, terrain and rooflines. Rolling stock checks height before applying separation or coupling so a train underneath can pass one overhead.
 
 The tower has its own full-length walls. The half, short, long and curve keys each have a cached raised shape recipe. At one full level or higher, the preview and the placed track use that recipe. Returning to the floor removes the guardrails.
 
-Both `strut` and the older `support` are optional 12 cm trestles. The view ray can target a trestle top, raised joint or bridge foot. Rail placement ignores loose supports in the surface and obstruction checks. The track graph still enforces clearance between trains and tracks. When a lower line passes within 1 cm of a trestle centre, the opening can turn along that line during the same edit. Manual placements away from the centre can still produce cosmetic overlaps.
+The metric strut and support are 10.2 cm tall. Classic `strut` and `support` pieces remain 12 cm tall. A divider with a gap of 5.4 cm plus whole metric tiers gets a matching `metric.plinth` beneath the first strut. The gap is measured from the shelf or top of the existing stack. The preview checks clearance for both pieces, and placement reserves both IDs before recording one undo checkpoint.
+
+All trestles are optional. The view ray can target a trestle top, raised joint or bridge foot. Rail placement ignores loose supports in the surface and obstruction checks. The track graph still enforces clearance between trains and tracks. When a lower line passes within 1 cm of a trestle centre, the opening can turn along that line during the same edit. Manual placements away from the centre can still produce cosmetic overlaps.
 
 Bridges keep their saved origin at the rail bed. A new bridge starts a storey above the floor. Each pair of attached piers extends one storey down, so placing a bridge on a trestle puts its deck two storeys up. The two bearing positions also give the magnet its attachment targets. Four cached shape variants cover the possible combinations of built-in piers and existing loose supports. This prevents overlapping legs in older saves. A bridge placed at ground level uses the flat model. Neither the piers nor the guardrails add object IDs or save fields.
 

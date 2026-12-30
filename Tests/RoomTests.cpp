@@ -237,7 +237,7 @@ void testUnderStairs(Room room) {
     REQUIRE(!s.preview().valid && !s.place());
     aim(s, {x, y - 1.5 * run, 0});
     REQUIRE(s.preview().valid);
-    for (int i = 0; i < 10; ++i) {
+    for (int i = 0; i < 12; ++i) {
         s.press("pageup");
     }
     REQUIRE(!s.preview().valid); // second tread would clip a passing train
@@ -278,11 +278,11 @@ void testSlopedPlacement(Room room) {
     Sandbox s(room);
     aim(s, {x, y - 20, 0});
     s.press("2");
-    for (int i = 0; i < 13; ++i) {
+    for (int i = 0; i < 16; ++i) {
         s.press("pageup");
     }
-    REQUIRE(s.preview().valid && s.preview().object.pose.pos.z == 156);
-    s.press("pageup"); // rail bed fits at 168 cm, the train's headroom does not
+    REQUIRE(s.preview().valid && std::abs(s.preview().object.pose.pos.z - 16 * metric::rise) < .001);
+    s.press("pageup"); // the next level needs more headroom
     REQUIRE(!s.preview().valid && !s.place());
     aim(s, {x, y - 60, 0});
     REQUIRE(s.place() && s.extend());

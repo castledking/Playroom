@@ -10,6 +10,28 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
     const auto cm = [](double n) { return std::to_string(int(n)) + " cm"; };
     const auto angle = [](double n) { return std::to_string(int(n)) + "°"; };
     static const std::map<std::string, Caption> captions{
+        {"metric.short", {"Short straight", "7.62 cm"}},
+        {"metric.standard", {"Standard straight", "15.24 cm"}},
+        {"metric.extra", {"Extra-long straight", "22.86 cm"}},
+        {"metric.curve", {"Standard curve", "90° · R15.24"}},
+        {"metric.jumbo", {"Jumbo curve", "90° · R22.86"}},
+        {"metric.incline", {"Straight incline", "38.1 cm · 10.2 cm rise"}},
+        {"metric.left", {"Left incline", "90° · 10.2 cm rise"}},
+        {"metric.right", {"Right incline", "90° · 10.2 cm rise"}},
+        {"metric.plinth", {"Mountain platform", "5.4 cm · Strut base"}},
+        {"mountain.base", {"Mountain base", "Bare summit · 36 cm"}},
+        {"mountain.stop", {"Mountain end stop", "Green · 32 cm"}},
+        {"mountain.ramp", {"Mountain ramp", "Classic · 36 cm rise"}},
+        {"alpine.approach", {"Mountain ramp", "From hill · 10.2 cm rise"}},
+        {"alpine.ramp", {"Mountain ramp", "Lodge · 20.4 cm rise"}},
+        {"alpine.end", {"Mountain curl", "Ground · End stop"}},
+        {"alpine.curl", {"Mountain curl", "Ground · Open end"}},
+        {"alpine.hill", {"Mountain hill", "Tunnel · 1 level"}},
+        {"alpine.lodge", {"Mountain lodge", "Chute · 2 levels"}},
+        {"alpine.tray", {"Mountain lodge", "Crate in tray"}},
+        {"alpine.truck", {"Cargo truck", "Mountain · Loaded"}},
+        {"alpine.empty", {"Cargo truck", "Mountain · Empty"}},
+        {"alpine.crate", {"Cargo crate", "Mountain freight"}},
         {"curve", {"Curve", angle(curveDegrees) + " bend"}},
         {"curve.tight.90", {"Tight curve", "90° · R20"}},
         {"curve.90", {"Quarter curve", "90° · R40"}},
@@ -34,7 +56,7 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"bridge", {"Truss bridge", cm(longRun) + " span"}},
         {"bridge.red", {"Red bridge", "Suspension"}},
         {"bridge.blue", {"Blue bridge", "Suspension"}},
-        {"tower", {"Clock tower", "Upper crossing"}},
+        {"tower", {"Clock tower", "3 levels · 6 exits"}},
         {"hill.curve", {"Tunnel hill", "Curved top"}},
         {"hill.straight", {"Tunnel hill", "Straight top"}},
         {"incline", {"Straight incline", cm(railRise) + " rise"}},
@@ -56,9 +78,12 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"car", {"Passenger carriage", "Couples to train"}}};
     const auto family = railFamily(item.key);
     const auto profile = railProfile(item.key);
-    const auto found = captions.find(profile);
+    const bool scaled = profile.starts_with("metric.") && !captions.count(profile);
+    const auto found = captions.find(scaled ? mouldKey(profile) : profile);
     Caption result = found == captions.end() ? Caption{item.label, item.category} : found->second;
-    if (profile != family) {
+    if (scaled) {
+        result.detail = "10.2 cm · " + (isStrut(item.key) ? std::string("stackable") : result.detail);
+    } else if (profile != family) {
         result.name = "Gray " + result.name;
     } else if (family != item.key) {
         result.detail += " · R38";
@@ -162,8 +187,8 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
                  {sessionOnly ? "Esc" : "F5 / F9", sessionOnly ? "Pause or cancel" : "Save or load  ·  [ ] slot"}});
         section(x + 440, y + 376, "Railway",
                 {{"F / Shift + F", "Extend from either end"},
-                 {"1–5", "Curve, rails, engine, car"},
-                 {"6–0", "Half, tower, strut, bridges"},
+                 {"1–0", "Quick picks · track & trains"},
+                 {"Ctrl Shift click", "Select train or rail line"},
                  {"T / X", "Motor or reverse"},
                  {"Wheel / − +", "Change speed"},
                  {"K / V", "Couple or cycle camera"}});
@@ -335,11 +360,17 @@ void Sandbox::hud(Frame& out, double width, double height) const {
         if (!paste.empty()) {
             title = std::string(moveSource.empty() ? "Paste " : "Move ") + std::to_string(paste.size()) + (paste.size() == 1 ? " item" : " items");
         }
-        status = ghost.valid ? (ghost.joint                         ? "Snapped · Joint"
+        status = ghost.valid ? (ghost.platform                      ? "Joint + platform"
+                                : ghost.joint                       ? "Snapped · Joint"
                                 : ghost.alignedToTrack              ? "Over track"
                                 : ghost.connections || ghost.seated ? "Snapped"
                                                                     : "Ready")
                              : ghost.reason;
+        if (ghost.valid && cargoDestination) {
+            status = cargoDestination == cargoSource                      ? "Return crate"
+                     : cargoTruck(state.objects.at(cargoDestination).key) ? "Load truck"
+                                                                          : "Drop down chute";
+        }
         if (ghost.valid && paste.empty() && canFlipTrack(ghost.object.key) && ghost.connections) {
             status += isIncline(ghost.object.key) ? (flipped ? " · Down" : " · Up") : (flipped ? " · Left" : " · Right");
         }
@@ -357,7 +388,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
         if (ghost.object.rail() || ghost.object.strut()) {
             hints.push_back({"PgUp/Dn", "Height"});
         }
-        if (paste.empty() && !ghost.object.id && !item->onePerLayout) {
+        if (paste.empty() && !cargoSource && !ghost.object.id && !item->onePerLayout) {
             hints.push_back({"Shift + LMB", "Repeat"});
         }
         hints.push_back({"RMB", "Cancel"});
@@ -403,7 +434,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
                 hints = {{"T", motor->running ? "Stop" : "Start"},
                          {"X", "Reverse"},
                          {watch || hit.id ? "Wheel" : "+ / -", "Speed"},
-                         {"K", "Couple"},
+                         {"K", o->parent ? "Uncouple" : "Couple"},
                          {"V", "Camera"}};
                 if (watch) {
                     hints.push_back({"Esc", "Exit"});
@@ -412,17 +443,26 @@ void Sandbox::hud(Frame& out, double width, double height) const {
                 status = "Uncoupled";
                 hints = {{"K", "Couple"}, {"RMB", "Options"}, {"Del", "Store"}};
             }
+            if (hit.id && !watch) {
+                hints.push_back({"E", "Pick up"});
+                if (o->key == "alpine.truck") {
+                    hints.push_back({"RMB", "Unload"});
+                }
+                hints.push_back({"Ctrl Shift click", "Whole train"});
+            }
         } else {
             status = hit.id ? (o->rail() ? "Ctrl + Shift + click · Line" : "Ctrl + click to select") : "Selected";
             if (isThreeWay(o->key)) {
                 status = std::string("Route · ") + forkRoutes[o->branch];
             }
             if (hit.id) {
-                hints.push_back({"E", o->bin()                                          ? "Open tote"
+                hints.push_back({"E", alpineCurl(o->key) ? (o->key == "alpine.end" ? "Open end" : "Close end")
+                                      : o->key == "alpine.tray"                         ? "Take crate"
+                                      : o->bin()                                        ? "Open tote"
                                       : o->rail() && rails().at(o->key).switchPort >= 0 ? "Switch route"
                                                                                         : "Pick up"});
             }
-            if (o->strut() || o->rail()) {
+            if (o->strut() || o->rail() || mountainBase(o->key)) {
                 if (hit.id && (o->strut() ? selected : lastTrack) != o->id) {
                     hints.push_back({"LMB", "Select"});
                 } else {

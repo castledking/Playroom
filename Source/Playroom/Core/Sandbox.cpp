@@ -57,6 +57,9 @@ double turnLean(Vec3 from, Vec3 to, double speed, double seconds) {
 Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), openLimit(room.openYaw) {
     view = {feet + Vec3{0, 0, 159}, room.spawnYaw, -10};
     auto add = [this](Item item) {
+        if (builtInVehicle(item.key)) {
+            item.shapes = scaleHeight(std::move(item.shapes), metric::vehicleScale);
+        }
         Vec3 low{1e6, 1e6, 1e6}, high{-1e6, -1e6, -1e6};
         for (const auto& s : item.shapes) {
             const double r = s.size.length() * .5;
@@ -78,50 +81,70 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         Id id = state.next++;
         state.objects.emplace(id, Object{id, seed.key, seed.pose});
     }
-    const std::map<std::string, std::string> labels{{"short", "Short straight  /  20 cm"},
-                                                    {"long", "Long straight  /  40 cm"},
-                                                    {"curve", "Curve  /  45 degrees, R40"},
-                                                    {"curve.tight.90", "Tight curve  /  90 degrees, R20"},
-                                                    {"curve.90", "Quarter curve  /  90 degrees, R40"},
-                                                    {"curve.long.45", "Long curve  /  45 degrees, R60"},
-                                                    {"curve.long.90", "Long curve  /  90 degrees, R60"},
-                                                    {"fork.left", "Small left fork  /  90 degree switch"},
-                                                    {"fork.right", "Small right fork  /  90 degree switch"},
-                                                    {"fork.t", "T junction  /  90 degree fork"},
-                                                    {"fork.y", "Y switch  /  Left or right fork"},
-                                                    {"fork.three", "3-way fork switch  /  Straight, left or right"},
-                                                    {"parallel.left", "Parallel fork  /  Left switch"},
-                                                    {"parallel.right", "Parallel fork  /  Right switch"},
-                                                    {"bridge.rainbow", "Rainbow bridge  /  Train lights"},
-                                                    {"left", "Left switch"},
-                                                    {"right", "Right switch"},
-                                                    {"incline", "Incline"},
-                                                    {"stop", "End stop"},
-                                                    {"crossing", "Crossing  /  40 cm"},
-                                                    {"crossing.compact", "Compact crossing  /  20 cm"},
-                                                    {"bridge", "Bridge"},
-                                                    {"station", "Station"},
-                                                    {"grand.station", "Grand Central Station"},
-                                                    {"grand.hall", "Grand Central Station  /  Open base"},
-                                                    {"city", "City Center  /  Yellow tower crossing"},
-                                                    {"half", "Half straight  /  10 cm"},
-                                                    {"tower", "Double tower  /  Clock tower"},
-                                                    {"bridge.red", "Red suspension bridge"},
-                                                    {"bridge.blue", "Blue suspension bridge"},
-                                                    {"incline.left", "Incline  /  Curved left"},
-                                                    {"incline.right", "Incline  /  Curved right"},
-                                                    {"hill.straight", "Tunnel hill  /  Straight"},
-                                                    {"hill.curve", "Tunnel hill  /  Curved"},
-                                                    {"incline.mountain", "Mountain incline"},
-                                                    {"mountain", "Mountain"}};
+    const std::map<std::string, std::string> labels{
+        {"short", "Short straight  /  20 cm"},
+        {"long", "Long straight  /  40 cm"},
+        {"curve", "Curve  /  45 degrees, R40"},
+        {"curve.tight.90", "Tight curve  /  90 degrees, R20"},
+        {"curve.90", "Quarter curve  /  90 degrees, R40"},
+        {"curve.long.45", "Long curve  /  45 degrees, R60"},
+        {"curve.long.90", "Long curve  /  90 degrees, R60"},
+        {"fork.left", "Small left fork  /  90 degree switch"},
+        {"fork.right", "Small right fork  /  90 degree switch"},
+        {"fork.t", "T junction  /  90 degree fork"},
+        {"fork.y", "Y switch  /  Left or right fork"},
+        {"fork.three", "3-way fork switch  /  Straight, left or right"},
+        {"parallel.left", "Parallel fork  /  Left switch"},
+        {"parallel.right", "Parallel fork  /  Right switch"},
+        {"bridge.rainbow", "Rainbow bridge  /  Train lights"},
+        {"left", "Left switch"},
+        {"right", "Right switch"},
+        {"incline", "Incline"},
+        {"stop", "End stop"},
+        {"crossing", "Crossing  /  40 cm"},
+        {"crossing.compact", "Compact crossing  /  20 cm"},
+        {"bridge", "Bridge"},
+        {"station", "Station"},
+        {"grand.station", "Grand Central Station"},
+        {"grand.hall", "Grand Central Station  /  Open base"},
+        {"city", "City Center  /  Yellow tower crossing"},
+        {"half", "Half straight  /  10 cm"},
+        {"tower", "Clock tower  /  Three-level bell tower"},
+        {"bridge.red", "Red suspension bridge"},
+        {"bridge.blue", "Blue suspension bridge"},
+        {"incline.left", "Incline  /  Curved left"},
+        {"incline.right", "Incline  /  Curved right"},
+        {"hill.straight", "Tunnel hill  /  Straight"},
+        {"hill.curve", "Tunnel hill  /  Curved"},
+        {"incline.mountain", "Mountain incline"},
+        {"mountain", "Mountain"},
+        {"metric.short", "Short straight  /  7.62 cm"},
+        {"metric.standard", "Standard straight  /  15.24 cm"},
+        {"metric.extra", "Extra-long straight  /  22.86 cm"},
+        {"metric.curve", "Standard curve  /  90 degrees R15.24"},
+        {"metric.jumbo", "Jumbo curve  /  90 degrees R22.86"},
+        {"metric.incline", "Straight incline  /  38.1 cm run, 10.2 cm rise"},
+        {"metric.left", "Curved incline left  /  10.2 cm rise"},
+        {"metric.right", "Curved incline right  /  10.2 cm rise"},
+        {"alpine.hill", "Mountain tunnel hill  /  Arch"},
+        {"alpine.end", "Mountain curl  /  Switchable ramp"},
+        {"alpine.curl", "Mountain curl  /  Open connector"},
+        {"alpine.approach", "Mountain ramp  /  Approach from hill"},
+        {"alpine.ramp", "Mountain ramp  /  20.4 cm climb"},
+        {"mountain.ramp", "Mountain ramp  /  36 cm classic climb"},
+        {"mountain.stop", "Mountain end stop  /  Green"}};
     for (const auto& [key, def] : rails()) {
         const bool structure = isBridge(key) || key == "station" || isIncline(key) || tunnelHill(key) ||
-                               key == "tower" || key == "mountain" || cityLandmark(key);
+                               floorStructure(key) || key == "mountain" || key == "mountain.stop" ||
+                               cityLandmark(key);
         const auto family = railFamily(key);
-        const bool onePerLayout = key == "tower" || key == "mountain" || family == "incline.mountain";
+        const bool onePerLayout = floorStructure(key) || key == "mountain" || family == "incline.mountain";
         const auto profile = railProfile(key);
         std::string label = labels.count(profile) ? labels.at(profile)
                            : (room.railLabels.count(key) ? room.railLabels.at(key) : key);
+        if (key.starts_with("metric.") && !labels.count(key) && labels.count(mouldKey(key))) {
+            label = labels.at(mouldKey(key)) + "  /  10.2 cm";
+        }
         if (profile != family) {
             label = "Gray " + label;
         } else if (family != key) {
@@ -146,8 +169,25 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
             guarded[key] = trackShapes(key, 0, true);
         }
     }
+    // Scenery has no rail paths. A rail resting on the shelf remains its own editable object.
+    add({"mountain.base", "Mountain base  /  Classic chalet", "structures", mountainShapes(), VehicleRole::None,
+         true});
+    auto lodge = scaleHeight(alpineLodgeShapes(), metric::verticalScale);
+    add({"alpine.lodge", "Mountain lodge  /  Cargo chute", "structures", lodge, VehicleRole::None, true});
+    add({"alpine.tray", "Mountain lodge  /  Cargo ready", "structures",
+         withCargo(std::move(lodge), {20.5, -8.5, metric::verticalScale}), VehicleRole::None, true});
     add({"support", "Elevated support", "structures", supportShapes()});
     add({"strut", "Strut  /  Two legs, 12 cm", "structures", strutShapes()});
+    add({"metric.plinth", "Mountain platform  /  5.4 cm strut base", "structures", mountainPlatform()});
+    add({"metric.strut", "Strut  /  Two legs, 10.2 cm", "structures",
+         scaleHeight(strutShapes(), metric::verticalScale)});
+    add({"metric.support", "Elevated support  /  10.2 cm", "structures",
+         scaleHeight(supportShapes(), metric::verticalScale)});
+    add({"alpine.truck", "Mountain cargo truck", "trains", withCargo(alpineCarShapes(), {-3.5, 0, 4}),
+         VehicleRole::Engine});
+    add({"alpine.empty", "Mountain cargo truck  /  Empty", "trains", alpineCarShapes(), VehicleRole::Engine});
+    add({"alpine.crate", "Mountain cargo crate", "structures",
+         scaleHeight(alpineCrateShapes(), metric::vehicleScale)});
     add({"engine", "Motor locomotive", "trains", vehicleShapes(true), VehicleRole::Engine});
     add({"car", "Passenger carriage", "trains", vehicleShapes(false), VehicleRole::Carriage});
     add({"express", "Express locomotive", "trains", expressShapes(true), VehicleRole::Engine});
@@ -168,7 +208,7 @@ const Object* Sandbox::limitedPiece(const std::string& key) const {
     }
     const Object* stored = nullptr;
     for (const auto& [id, item] : state.objects) {
-        if (railFamily(item.key) == railFamily(key)) {
+        if (stockKey(item.key) == stockKey(key)) {
             if (!item.stored) {
                 return &item;
             }
@@ -191,15 +231,31 @@ bool Sandbox::resolveStock(const std::string& key, Id& id) {
     return true;
 }
 
+// Preserve the shortcuts of a classic railway, including old ledge layouts.
+bool Sandbox::classicHeights() const {
+    for (const auto& [id, o] : state.objects) {
+        if (!o.stored && levelHeight(o.key) == railRise &&
+            (o.strut() || isBridge(o.key) || isIncline(o.key) || tunnelHill(o.key) || isTower(o.key) ||
+             grandStation(o.key) || o.key == "mountain" || o.key == "mountain.base" ||
+             (o.rail() && o.pose.pos.z > .001 && std::abs(std::remainder(o.pose.pos.z, railRise)) < .001))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 const Shapes& Sandbox::shapes(const Object& o) const {
-    if (o.pose.pos.z >= railRise - .001) {
+    if (cargoSource && o.id == cargoSource && carriesCrate(o.key)) {
+        return catalogue.at(cargoTruck(o.key) ? "alpine.empty" : "alpine.lodge").shapes;
+    }
+    if (o.pose.pos.z >= (isBridge(o.key) ? levelHeight(o.key) : metric::rise) - .001) {
         if (isBridge(o.key)) {
             // Older layouts can already have a loose strut at a bearing.
             // Keep it selectable and show the integral legs only where needed.
             unsigned mask = 0;
             const auto bearings = bridgeBearings(o.key, rails().at(o.key).paths.front().length);
             for (unsigned i = 0; i < bearings.size(); ++i) {
-                const Vec3 foot = o.pose.world({bearings[i], 0, -railRise});
+                const Vec3 foot = o.pose.world({bearings[i], 0, -levelHeight(o.key)});
                 if (const auto it = obstructedPiers.find(o.id);
                     it != obstructedPiers.end() && (it->second & (1u << i))) {
                     continue;
@@ -217,7 +273,7 @@ const Shapes& Sandbox::shapes(const Object& o) const {
             return it->second;
         }
     }
-    const int variant = 2 * o.branch + (o.pose.pos.z >= railRise - .001);
+    const int variant = 2 * o.branch + (o.pose.pos.z >= metric::rise - .001);
     if (variant && branches.count(o.key)) {
         return branches.at(o.key).at(variant - 1);
     }
@@ -261,9 +317,11 @@ void Sandbox::clearHand() {
         remaining = {};
         refreshStruts();
     }
+    cargoSource = cargoDestination = 0;
     anchorPorts.clear();
     flipped = false;
     ghost = {};
+    heldStrut.clear();
     paste.clear();
     reach = raise = spin = 0;
     nudge = {};
@@ -283,11 +341,11 @@ void Sandbox::refreshStruts(Id newTrack) {
         // An upper bridge may predate a new fork below it. Clear any bearing
         // whose integral feet would stand in a lower train's path. Recheck
         // on layout changes, never per frame or per moving vehicle.
-        if (isBridge(o.key) && !o.stored && !lifted(id) && o.pose.pos.z >= railRise - .001) {
+        if (isBridge(o.key) && !o.stored && !lifted(id) && o.pose.pos.z >= levelHeight(o.key) - .001) {
             const auto bearings = bridgeBearings(o.key, longRun);
             for (unsigned i = 0; i < bearings.size(); ++i) {
                 for (double y : {-columnOffset, columnOffset}) {
-                    const auto foot = o.pose.world({bearings[i], y, -railRise});
+                    const auto foot = o.pose.world({bearings[i], y, -levelHeight(o.key)});
                     if (placementGraph().nearest(foot, railWidth / 2 + 1.8)) {
                         obstructedPiers[id] |= 1u << i;
                         break;
@@ -333,9 +391,9 @@ void Sandbox::rebuild(Id newTrack) {
         selected = 0;
         watch = 0;
     }
-    if (const auto* track = state.get(lastTrack); !track || !track->rail()) {
+    if (const auto* track = state.get(lastTrack); !track || (!track->rail() && !mountainBase(track->key))) {
         lastTrack = 0;
-    } else if (buildPath >= int(rails().at(track->key).paths.size())) {
+    } else if (!track->rail() || buildPath >= int(rails().at(track->key).paths.size())) {
         buildPath = 0;
     }
     if (holding()) {
@@ -378,7 +436,8 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
         std::any_of(moved.begin(), moved.end(), [&](Id id) { return loaded->objects.at(id).bin(); });
     // The bridge envelope must be independent of any loose trestles in the outgoing session.
     auto envelope = [&](const Object& o) -> const Shapes& {
-        return isBridge(o.key) && o.pose.pos.z >= railRise - .001 ? bridgeModels.at(o.key)[3] : shapes(o);
+        return isBridge(o.key) && o.pose.pos.z >= levelHeight(o.key) - .001 ? bridgeModels.at(o.key)[3]
+                                                                            : shapes(o);
     };
     // New furnishings are optional. Leave the phone in storage when the
     // player already has something at its proposed spot on the ledge.
@@ -473,11 +532,7 @@ bool Sandbox::storeMany(const std::set<Id>& ids) {
             settleAbove(o);
         }
     }
-    for (auto& [key, child] : state.objects) {
-        if (child.parent && !engineFor(key)) {
-            child.parent = 0;
-        }
-    }
+    separateVehicles(ids);
     clearMarks();
     clearHand();
     rebuild();
@@ -491,6 +546,23 @@ Object* Sandbox::engineFor(Id id) {
         o = active(o->parent);
     }
     return o && o->motor() ? o : nullptr;
+}
+
+// Only split links on a committed move. Cancelling a pickup leaves both
+// the original couplings and the train's running state untouched.
+void Sandbox::separateVehicles(const std::set<Id>& moved) {
+    for (auto& [id, car] : state.objects) {
+        if (car.parent && moved.contains(id) != moved.contains(car.parent)) {
+            car.parent = 0;
+        }
+    }
+    // As with K, a detached tail becomes loose cars. Saved coupling
+    // chains must always lead to a locomotive.
+    for (auto& [id, car] : state.objects) {
+        if (car.parent && !engineFor(id)) {
+            car.parent = 0;
+        }
+    }
 }
 
 bool Sandbox::togglePoints(Id id, int entry) {
@@ -538,6 +610,22 @@ bool Sandbox::operate(Id id) {
     selected = id;
     if (o->bin()) {
         menu(Panel::Catalogue, o->key == "bin.misc" ? "" : o->key.substr(4));
+        return true;
+    }
+    if (o->key == "alpine.tray") {
+        return takeCargo(id);
+    }
+    if (alpineCurl(o->key)) {
+        const bool closing = o->key == "alpine.curl";
+        if (closing && (linked(id, 0) || occupied(id))) {
+            notice("Clear the curl and disconnect the lower track first");
+            return false;
+        }
+        checkpoint();
+        o->key = closing ? "alpine.end" : "alpine.curl";
+        lastTrack = id;
+        rebuild();
+        notice(closing ? "End stop closed" : "Lower connector open");
         return true;
     }
     if (branches.count(o->key)) {
@@ -591,7 +679,7 @@ bool Sandbox::couple(Id id) {
             end = next[end];
         }
         Cursor behind = state.objects.at(end).at;
-        if (!graph.advance(behind, -16)) {
+        if (!graph.advance(behind, -couplingDistance)) {
             continue;
         }
         const Sample target = graph.sample(behind);
@@ -658,7 +746,7 @@ void Sandbox::animate(double seconds) {
             doorYaw = next;
         }
     }
-    if (!moveSource.empty() || (holding() && ghost.object.id)) {
+    if (cargoSource || !moveSource.empty() || (holding() && ghost.object.id)) {
         return;
     }
     // Advance the whole consist atomically. At an open end the train stays
@@ -832,7 +920,7 @@ Frame Sandbox::frame(double aspect) const {
             // The static railway and its shadow map need no revision on entry or exit.
             if (o.vehicle()) {
                 const Object* track = state.get(o.at.id);
-                if (track && track->key == "bridge.rainbow" && track->id != ghost.object.id &&
+                if (track && mouldKey(track->key) == "bridge.rainbow" && track->id != ghost.object.id &&
                     !lifted(track->id) && litBridges.insert(track->id).second) {
                     out.parts.push_back({Part::lightOverlay, track->pose, &rainbowLights(), 0, true, true});
                 }
@@ -854,6 +942,11 @@ Frame Sandbox::frame(double aspect) const {
             preview(piece);
         }
     } else if (holding()) {
+        if (ghost.platform) {
+            Proposal foot;
+            foot.object = {0, "metric.plinth", *ghost.platform};
+            preview(foot);
+        }
         preview(ghost);
     }
     const double ratio = std::isfinite(aspect) && aspect > 0 ? aspect : 16. / 9;

@@ -4,6 +4,41 @@ namespace play {
 namespace {
 constexpr unsigned highlight = 0x13ffea;
 
+bool vehiclesOnly(const Layout& layout, const std::set<Id>& ids) {
+    return std::all_of(ids.begin(), ids.end(), [&](Id id) { return layout.get(id)->vehicle(); });
+}
+
+// Walk the couplings, not the creation IDs. With a selection, keep the
+// picked train first and close the gaps left by cars that stayed behind.
+std::vector<Id> trainOrder(const Layout& layout, Id pivot, const std::set<Id>& selection = {}) {
+    std::map<Id, Id> next;
+    for (const auto& [id, car] : layout.objects) {
+        if (car.parent) {
+            next[car.parent] = id;
+        }
+    }
+    std::vector<Id> order;
+    std::set<Id> seen;
+    auto append = [&](Id id) {
+        while (const Id parent = layout.get(id)->parent) {
+            id = parent;
+        }
+        for (; id; id = next[id]) {
+            if (selection.empty() || selection.contains(id)) {
+                order.push_back(id);
+                seen.insert(id);
+            }
+        }
+    };
+    append(pivot);
+    for (Id id : selection) {
+        if (!seen.contains(id)) {
+            append(id);
+        }
+    }
+    return order;
+}
+
 void stroke(Shapes& lines, Vec3 a, Vec3 b, double width, unsigned color = highlight) {
     const Vec3 d = b - a;
     lines.push_back({(a + b) * .5,
@@ -145,6 +180,16 @@ void Sandbox::toggleMark(Id id) {
 // A lower track merely passing underneath does not join the assembly.
 void Sandbox::selectLine(Id id) {
     const auto* hit = state.get(id);
+    if (hit && hit->vehicle()) {
+        watch = 0;
+        toastTime = 0;
+        clearMarks();
+        for (Id car : trainOrder(state, id)) {
+            mark(car);
+        }
+        pivot = selected = id;
+        return;
+    }
     if (!hit || !hit->rail()) {
         toggleMark(id);
         return;
@@ -159,7 +204,7 @@ void Sandbox::selectLine(Id id) {
         }
         if (isBridge(rail.key)) {
             for (double x : bridgeBearings(rail.key, def.paths.front().length)) {
-                joints.push_back(rail.pose.world({x, 0, -railRise}));
+                joints.push_back(rail.pose.world({x, 0, -levelHeight(rail.key)}));
             }
         }
     }
@@ -169,9 +214,13 @@ void Sandbox::selectLine(Id id) {
         }
         if (o.vehicle() && line.contains(o.at.id)) {
             line.insert(key);
+        } else if (mountainBase(o.key) && std::any_of(joints.begin(), joints.end(), [&](Vec3 point) {
+                       return (point - summitPose(o).pos).length() < .001;
+                   })) {
+            line.insert(key);
         } else if (o.strut() && std::any_of(joints.begin(), joints.end(), [&](Vec3 point) {
                        const Vec3 d = point - o.pose.pos;
-                       return point.z >= railRise - .1 && d.z >= -.1 && std::hypot(d.x, d.y) < 1.5;
+                       return point.z >= metric::rise - .1 && d.z >= -.1 && std::hypot(d.x, d.y) < 1.5;
                    })) {
             line.insert(key);
         }
@@ -199,13 +248,14 @@ bool Sandbox::copySelection() {
         }
         ids.insert(first);
     }
+    const bool train = vehiclesOnly(state, ids);
     for (Id id : ids) {
         const auto& o = state.objects.at(id);
         if (catalogue.at(o.key).onePerLayout) {
             notice("One per layout   /   Deselect " + describe(catalogue.at(o.key)).name);
             return false;
         }
-        if (o.vehicle() && ids.size() > 1 && !ids.contains(o.at.id)) {
+        if (o.vehicle() && !train && !ids.contains(o.at.id)) {
             notice("Select the track under each train too");
             return false;
         }
@@ -218,21 +268,23 @@ bool Sandbox::copySelection() {
 std::vector<Proposal> Sandbox::snapshot(const std::set<Id>& ids, Id first, bool move) const {
     // A train's live pose comes from its rail. Use the rail as the anchor
     // when copying a train with the track beneath it.
-    if (ids.size() > 1 && state.get(first)->vehicle()) {
+    const bool train = vehiclesOnly(state, ids);
+    if (!train && state.get(first)->vehicle()) {
         first = state.get(first)->at.id;
     }
     std::vector<Proposal> items;
     items.reserve(ids.size());
-    auto add = [&](Id id) {
+    auto add = [&](Id id, int seat = 0) {
         Proposal entry;
+        entry.seatOffset = seat;
         entry.object = *state.get(id);
         auto& o = entry.object;
         if (o.vehicle()) {
             const auto model = part(o);
             o.pose = model.pose;
             entry.pitch = model.pitch;
-            o.running = move && o.running;
-            if (!move) {
+            o.running = move && !train && o.running;
+            if (!move || train) {
                 o.speedBias = o.roll = 0;
             }
             // Only keep couplings that still lead to a copied locomotive.
@@ -246,6 +298,19 @@ std::vector<Proposal> Sandbox::snapshot(const std::set<Id>& ids, Id first, bool 
         items.push_back(entry);
     };
     add(first);
+    if (train) {
+        const auto order = trainOrder(state, first, ids);
+        const int picked = int(std::find(order.begin(), order.end(), first) - order.begin());
+        // Project successive seats outwards in both directions from the
+        // grabbed car, including when the player grabbed a middle coach.
+        for (int i = picked - 1; i >= 0; --i) {
+            add(order[i], picked - i);
+        }
+        for (int i = picked + 1; i < int(order.size()); ++i) {
+            add(order[i], picked - i);
+        }
+        return items;
+    }
     for (Id id : ids) {
         if (id != first) {
             add(id);
@@ -260,16 +325,18 @@ void Sandbox::beginMove() {
         retrieve(o.key, o.id);
         return;
     }
+    if (vehiclesOnly(state, marked)) {
+        clearHand();
+        moveSource = snapshot(marked, pivot, true);
+        beginGroup();
+        return;
+    }
     for (const auto& [id, o] : state.objects) {
         if (o.stored || !o.vehicle()) {
             continue;
         }
         if (marked.contains(id) != marked.contains(o.at.id)) {
             notice("Select the train and its track together");
-            return;
-        }
-        if (o.parent && marked.contains(id) != marked.contains(o.parent)) {
-            notice("Select the whole train or uncouple it first");
             return;
         }
     }
@@ -313,6 +380,11 @@ void Sandbox::beginGroup() {
     paste.resize(source.size());
     ghost.object = root;
     ghost.object.id = 0;
+    if (root.vehicle()) {
+        spin = root.at.facing < 0 ? 180 : 0;
+        project();
+        return;
+    }
     // Preserve the height of elevated track relative to its supporting surface.
     groupBase = root.pose.pos.z;
     for (const auto& entry : source) {
@@ -342,9 +414,53 @@ void Sandbox::beginGroup() {
     project();
 }
 
+void Sandbox::projectTrain(const std::vector<Proposal>& source, Vec3 target) {
+    Object root = source.front().object;
+    root.id = 0;
+    root.pose = {target, spin};
+    paste.front() = ghost = propose(root, false);
+    Cursor ahead = ghost.object.at, behind = ahead;
+    std::vector<Sample> seats;
+    if (ghost.valid) {
+        seats.push_back(graph.sample(ahead));
+    }
+    for (size_t i = 1; i < source.size(); ++i) {
+        Object car = source[i].object;
+        car.id = 0;
+        const int offset = source[i].seatOffset;
+        Cursor& seat = offset > 0 ? ahead : behind;
+        if (seat.id && graph.advance(seat, offset > 0 ? couplingDistance : -couplingDistance)) {
+            paste[i] = proposeVehicle(car, seat);
+            const auto sample = graph.sample(seat);
+            // On a short loop a train can catch its own tail.
+            if (std::any_of(seats.begin(), seats.end(), [&](Sample at) { return trainConflict(at, sample); })) {
+                paste[i].valid = false;
+                paste[i].reason = "Train overlaps itself";
+            }
+            seats.push_back(sample);
+        } else {
+            seat = {};
+            // Keep every car visible in the invalid preview off the rails.
+            car.pose = ghost.object.pose;
+            car.pose.pos = car.pose.world({offset * couplingDistance, 0, 0});
+            paste[i] = {};
+            paste[i].object = car;
+            paste[i].reason = "Need more track · Q / R to flip";
+        }
+        if (ghost.valid && !paste[i].valid) {
+            ghost.valid = false;
+            ghost.reason = paste[i].reason;
+        }
+    }
+}
+
 void Sandbox::projectPaste(Vec3 target, std::optional<Pose> aligned) {
     const auto& source = moveSource.empty() ? clipboard : moveSource;
     const auto& root = source.front().object;
+    if (root.vehicle()) {
+        projectTrain(source, target);
+        return;
+    }
     Pose anchor{target + Vec3{0, 0, root.pose.pos.z - groupBase}, root.pose.yaw + spin};
     if (aligned) {
         anchor = *aligned;
@@ -389,7 +505,16 @@ bool Sandbox::commitPaste() {
             if (!o.rail() && !o.vehicle() && !o.strut()) {
                 bases.push_back(o);
             }
-            o.pose = paste[i].object.pose;
+            if (ghost.object.vehicle()) {
+                const Id id = o.id;
+                o = paste[i].object;
+                o.id = id;
+            } else {
+                o.pose = paste[i].object.pose;
+            }
+        }
+        if (std::any_of(paste.begin(), paste.end(), [](const Proposal& p) { return p.object.vehicle(); })) {
+            separateVehicles(marked);
         }
         selected = pivot;
         clearHand();
@@ -410,7 +535,9 @@ bool Sandbox::commitPaste() {
         Object o = candidate.object;
         o.id = state.next++;
         if (o.vehicle()) {
-            o.at.id = newIds.at(o.at.id);
+            if (!ghost.object.vehicle()) {
+                o.at.id = newIds.at(o.at.id);
+            }
             if (o.parent) {
                 o.parent = newIds.at(o.parent);
             }

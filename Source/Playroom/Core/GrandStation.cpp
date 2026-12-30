@@ -75,7 +75,7 @@ void platformSignal(Model& m, double y) {
 void concourse(Model& m) {
     // Span all three lines with a continuous overhead girder. All supports
     // sit outside the outer rails, leaving an unobstructed central route.
-    constexpr double girder = railRise - trainClearance - .1;
+    constexpr double girder = 1.15; // Scaled with the rest of the platform on 10.2 cm piers.
     m.box({21.25, 0, railRise - girder / 2}, {18.5, 36.9, girder}, stone, true);
     m.box({31.45, 0, 11.48}, {11.24, 35.76, 1.2}, brick, true);
     m.box({31.45, 0, 12.03}, {11.44, 36.21, .52}, stone);

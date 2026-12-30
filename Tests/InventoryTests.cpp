@@ -43,7 +43,7 @@ void limitedPiece(const std::string& key, const std::string& query) {
     lookAt(s, {240, 250, 0});
     REQUIRE(s.retrieve(key));
     s.press("escape");
-    if (key == "tower") {
+    if (key == "metric.tower") {
         s.press("7");
     } else {
         REQUIRE(s.retrieve(key));
@@ -55,7 +55,7 @@ void limitedPiece(const std::string& key, const std::string& query) {
     REQUIRE(!s.focus().id); // Ctrl+D targets the selected piece on clear floor.
     s.press("d", true);
     REQUIRE(s.preview().object.key.empty());
-    if (key == "tower") {
+    if (key == "metric.tower") {
         s.press("7");
         REQUIRE(s.preview().object.key.empty());
     }
@@ -71,7 +71,7 @@ void limitedPiece(const std::string& key, const std::string& query) {
     REQUIRE(s.save() == moved);
     REQUIRE(s.store(id));
     const auto stored = s.save();
-    if (key == "tower") {
+    if (key == "metric.tower") {
         s.press("7");
         REQUIRE(s.preview().object.id == id);
         s.press("escape");
@@ -81,7 +81,8 @@ void limitedPiece(const std::string& key, const std::string& query) {
     Sandbox resumed(room());
     REQUIRE(resumed.load(stored) && !resumed.layout().get(id));
     lookAt(resumed, {240, 250, 0});
-    resumed.press("tab");
+    // Only the old integrated mountain needs to come back through storage.
+    resumed.press(key == "mountain" ? "l" : "tab");
     for (char c : query) {
         resumed.press(c == ' ' ? "space" : std::string(1, c));
     }
@@ -106,16 +107,22 @@ void summitExtension(const std::string& base, const std::string& partner) {
     const Id id = s.layout().objects.rbegin()->first;
     lookAt(s, {240, 250, 0});
     REQUIRE(s.retrieve(base) && s.place());
+    const Id baseId = s.layout().objects.rbegin()->first;
     REQUIRE(s.network().links().empty());
+    const bool fromBase = base == "mountain.base";
     const auto before = s.save();
-    s.press("f");
+    s.press("f", false, fromBase);
     REQUIRE(s.save() == before);
 
-    // The summit socket was free. Returning the partner lets F connect that same toy.
+    // Returning the partner lets F (or Shift+F from the base) reuse the same toy.
     REQUIRE(s.store(id));
-    s.press("f");
-    REQUIRE(s.network().links().size() == 1);
+    s.press("f", false, fromBase);
     REQUIRE(s.layout().get(id) && copies(s, partner) == 1);
+    const auto& prop = *s.layout().get(fromBase ? baseId : id);
+    const auto& ramp = *s.layout().get(fromBase ? id : baseId);
+    const auto& top = rails().at(ramp.key).ports.at(1);
+    REQUIRE(!prop.rail() && s.network().links().empty());
+    REQUIRE((ramp.pose.world(top.pos) - prop.pose.world({0, 0, mountainRise})).length() < .001);
 }
 
 void mountainRadiiShareStock() {
@@ -152,11 +159,14 @@ void ordinaryPieces() {
 } // namespace
 
 int main() {
-    limitedPiece("tower", "tower");
+    limitedPiece("metric.tower", "bell tower");
+    limitedPiece("alpine.end", "mountain curl");
+    limitedPiece("alpine.lodge", "mountain lodge");
+    limitedPiece("mountain.base", "mountain base");
     limitedPiece("mountain", "mountain");
     limitedPiece("incline.mountain", "mount inc");
-    summitExtension("mountain", "incline.mountain");
-    summitExtension("incline.mountain", "mountain");
+    summitExtension("mountain.base", "incline.mountain");
+    summitExtension("incline.mountain", "mountain.base");
     mountainRadiiShareStock();
     ordinaryPieces();
     std::cout << "Inventory tests passed\n";

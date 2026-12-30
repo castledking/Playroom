@@ -2,11 +2,11 @@
 press f9
 expect Loaded layout
 press b
-look 17 -12.3
+look 17 -12.8
 capture reload.ppm
 expect Running
 expect -27 cm/s
-look 9 -66.7
+look 9 -66.2
 move 1.79 1 0 .2
 wait 2
 capture restored.ppm

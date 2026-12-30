@@ -153,7 +153,7 @@ void UPlayroomScene::Present(const play::Frame& Frame)
         bool bTrackSurface = false;
         if (Part.rail && TrackFinish)
         {
-            const bool bRaised = Part.pose.pos.z >= play::railRise - .001;
+            const bool bRaised = Part.pose.pos.z >= play::metric::rise - .001;
             const FString Name = FString::Printf(TEXT("%s:%d:%d"), UTF8_TO_TCHAR(Part.rail->key.c_str()),
                                                  int32(bRaised), Part.branch);
             uint32& Index = TrackIndices.FindOrAdd(Name, MAX_uint32);

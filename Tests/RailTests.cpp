@@ -137,6 +137,9 @@ void mixedFigureEight() {
         for (const Piece& piece : parts) {
             EXPECT(graph.snap(piece, 0).valid);
             for (const Path& path : rails().at(piece.key).paths) {
+                if (piece.key == "tower" && path.from == 4) {
+                    continue; // The separate top arch is not part of this figure eight.
+                }
                 lap += path.length;
             }
         }
@@ -325,29 +328,28 @@ void turnoutGap() {
 
 void clockTower() {
     const auto& def = rails().at("tower");
-    EXPECT(def.ports.size() == 4 && def.paths.size() == 2 && def.switchPort == -1);
+    EXPECT(def.ports.size() == 6 && def.paths.size() == 3 && def.switchPort == -1);
     Graph graph;
-    std::vector<Piece> parts{{1, "short", {{10, -30, railRise}, 90}},
-                             {2, "short", {{10, 10, railRise}, 90}},
-                             {3, "short", {{-20, 0, railRise}, 0}},
-                             {4, "short", {{20, 0, railRise}, 0}}};
+    std::vector<Piece> parts{{1, "short", {{10, -30, railRise}, 90}}, {2, "short", {{10, 10, railRise}, 90}},
+                             {3, "short", {{-20, 0, railRise}, 0}},   {4, "short", {{20, 0, railRise}, 0}},
+                             {5, "short", {{10, -30, towerTop}, 90}}, {6, "short", {{10, 10, towerTop}, 90}}};
     graph.build(parts);
-    const auto fit = graph.snap({5, "tower", {{1, 2, 0}, 7}});
-    EXPECT(fit.valid && fit.connections == 4 && near(fit.pose.pos, {}));
-    parts.push_back({5, "tower", fit.pose});
+    const auto fit = graph.snap({7, "tower", {{1, 2, 0}, 7}});
+    EXPECT(fit.valid && fit.connections == 6 && near(fit.pose.pos, {}));
+    parts.push_back({7, "tower", fit.pose});
     graph.build(parts);
-    EXPECT(graph.links().size() == 4);
+    EXPECT(graph.links().size() == 6);
     EXPECT(!graph.nearest({10, 0, 0}, 1)); // The ground-floor arch has no integral track.
-    for (int route = 0; route < 2; ++route) {
+    for (int route = 0; route < 3; ++route) {
         const Path& path = def.paths[route];
         EXPECT(path.from == route * 2 && path.to == route * 2 + 1);
         EXPECT(path.traffic == Traffic::Both && close(path.length, 20));
-        const Vec3 centre{10, 0, railRise};
-        const Vec3 axis = route == 0 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+        const Vec3 centre{10, 0, route == 2 ? 2 * railRise : railRise};
+        const Vec3 axis = route == 1 ? Vec3{1, 0, 0} : Vec3{0, 1, 0};
         const auto chosen = graph.nearest(centre + axis * 6, 1);
-        EXPECT(chosen && chosen->id == 5 && chosen->path == route);
+        EXPECT(chosen && chosen->id == 7 && chosen->path == route);
         Cursor train{path.from + 1, 0, 10, 1};
-        EXPECT(graph.advance(train, 20) && train.id == 5 && train.path == route);
+        EXPECT(graph.advance(train, 20) && train.id == 7 && train.path == route);
         EXPECT(near(graph.sample(train).pos, centre) && near(graph.sample(train).tangent, axis));
         EXPECT(graph.advance(train, 20) && train.id == path.to + 1 && close(train.distance, 10));
         EXPECT(graph.advance(train, -40) && train.id == path.from + 1 && close(train.distance, 10));
@@ -472,26 +474,38 @@ void climbingTurns() {
 }
 
 void mountainTerminal() {
+    // Bare summit props leave the deck free for a stop or a through line.
+    EXPECT(!rails().count("mountain.base") && !rails().count("alpine.lodge"));
+    const auto& direct = rails().at("mountain.ramp").paths.front();
+    EXPECT(near(direct.sample(direct.length).pos, {45.72, 0, mountainRise}));
+    EXPECT(rails().at("mountain.stop").ports.at(0).type == "standard");
     Graph graph;
     const Piece approach{1, "short", {{-20, 0, 0}, 0}}, ascent{2, "incline.mountain", {}};
     graph.build({approach, ascent});
     EXPECT(graph.links().size() == 1);
     const auto fit = graph.snap({3, "mountain", {{1, 79, 0}, 178}});
     EXPECT(fit.valid && fit.connections == 1 && near(fit.pose.pos, {0, 80, 0}));
-    const Piece summit{3, "mountain", fit.pose};
-    // Both halves of the summit joint reject a standard socket even at the correct height.
-    EXPECT(!graph.snap({4, "short", {{0, 80, mountainRise}, 180}}, 0).valid);
+    const Piece legacy{3, "mountain", fit.pose};
+    const Pose deck{{0, 80, mountainRise}, 180};
+    const Piece separate{3, "mountain.stop", deck}, through{4, "short", deck};
+    EXPECT(graph.snap(through, 0).valid && graph.snap(separate, 0).valid);
     graph.build({{4, "short", {{20, 80, mountainRise}, 180}}});
-    EXPECT(!graph.snap(summit, 0).valid);
-    graph.build({approach, ascent, summit});
-    EXPECT(graph.links().size() == 2);
+    EXPECT(graph.snap(legacy, 0).valid);
     const double climb = rails().at(ascent.key).paths[0].length;
-    Cursor train{1, 0, 10, 1};
-    EXPECT(graph.advance(train, 10 + climb / 2) && train.id == 2);
-    EXPECT(close(graph.sample(train).pos.z, mountainRise / 2));
-    EXPECT(!graph.advance(train, climb / 2 + 30) && train.id == 3);
-    EXPECT(near(graph.sample(train).pos, {-24, 80, 3 * railRise}));
-    EXPECT(graph.advance(train, -24 - climb - 10) && train.id == 1 && close(train.distance, 10));
+    graph.build({approach, ascent, through, {5, "short", {{-20, 80, mountainRise}, 180}}});
+    Cursor running{2, 0, climb - 5, 1};
+    EXPECT(graph.advance(running, 30) && running.id == 5 && close(running.distance, 5));
+    // Old integrated mountains and new add-on stops end at the same point.
+    for (const auto& summit : {legacy, separate}) {
+        graph.build({approach, ascent, summit});
+        EXPECT(graph.links().size() == 2);
+        Cursor train{1, 0, 10, 1};
+        EXPECT(graph.advance(train, 10 + climb / 2) && train.id == 2);
+        EXPECT(close(graph.sample(train).pos.z, mountainRise / 2));
+        EXPECT(!graph.advance(train, climb / 2 + 30) && train.id == 3);
+        EXPECT(near(graph.sample(train).pos, {-24, 80, 3 * railRise}));
+        EXPECT(graph.advance(train, -24 - climb - 10) && train.id == 1 && close(train.distance, 10));
+    }
 }
 
 void suspensionBridges() {
