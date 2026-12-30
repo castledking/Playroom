@@ -4,7 +4,7 @@
 
 - Tight, standard and outer bends, compact turnouts, parallel forks, a T junction, a Y switch and a three-way fork are available in both track finishes.
 - The Silver streamliner and coach can run across a train-activated Rainbow Bridge. Grand Central can release its original platform tracks or fit three independent lower lines. Its three yellow lamps are decorative.
-- Trains slow on climbs and coast out of descents. Above 27 cm/s the bodies lean into turns while the wheels follow the track.
+- Trains slow on climbs and coast out of descents. Above 27 cm/s the bodies lean outward on turns while the wheels follow the track.
 - Track tests cover closure, all eight T settings, reverse running, the station switch swap, adjacent trains, platform separation, bridge lighting and save round trips.
 
 ## Version 0.3.0 and Desktop Preview 3

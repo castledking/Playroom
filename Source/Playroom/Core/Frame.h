@@ -13,7 +13,7 @@ struct Part {
     const RailDef* rail = nullptr;
     int branch = 0;
     std::string model{}; // optional authored mesh with the same origin and scale
-    double roll = 0; // degrees of body lean, positive into a right bend
+    double roll = 0; // degrees of body lean, positive toward the vehicle's right
 };
 struct Camera {
     Vec3 pos;

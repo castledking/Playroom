@@ -158,9 +158,9 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 
 ### Driving a train
 
-Use **+** and **−** to set the cruising speed. The HUD shows that setting when stopped and the actual speed while running. Watch for **Climbing**, **Downhill** and **Coasting** alongside the speed. Trains slow down on climbs, gain speed on descents and coast for a few seconds on level track. A long train starts to accelerate as more of its cars come over the crest. **T** stops the train immediately.
+Use **+** and **−** to set the cruising speed. The HUD shows that setting when stopped and the actual speed while running. Watch for **Climbing**, **Downhill** and **Coasting** alongside the speed. Trains slow on climbs and freewheel downhill under gravity, even at the lowest speed setting. A long train accelerates as more cars come over the crest. Momentum carries onto level track or into the next climb. Lowering the throttle while coasting leaves that momentum intact. **T** stops the train immediately.
 
-Cars stay upright at speeds up to 27 cm/s. Above that, each car leans into its own turn by up to 7°. Press **V** twice for the cab camera, which follows half the lean. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
+Cars stay upright at speeds up to 27 cm/s. Above that, each car leans toward the outside of its turn by up to 7°. Press **V** twice for the cab camera, which follows half the lean. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
 
 ### Editing a group
 

@@ -330,8 +330,79 @@ void elevatedRoute() {
     EXPECT(close(object(game, 10).travelSpeed(), cruise));
 }
 
+void downhillGravity() {
+    Layout layout;
+    layout.objects.emplace(1, Object{1, "long", {{200, 300, 0}, 0}});
+    layout.objects.emplace(2, Object{2, "incline", {{240, 300, 0}, 0}});
+    layout.objects.emplace(3, Object{3, "engine"});
+    const double crest = rails().at("incline").paths.front().length;
+    for (double throttle : {2., 27., -2.}) {
+        // Face uphill when reversing so every run covers the same drop.
+        layout.objects.at(3).at = {2, 0, crest, throttle < 0 ? 1 : -1};
+        layout.objects.at(3).speed = throttle;
+        Sandbox game;
+        seed(game, layout);
+        EXPECT(game.operate(3));
+        const auto& motor = object(game, 3);
+        for (int i = 0; motor.at.id == 2; ++i) {
+            EXPECT(i < 120 && motor.running);
+            run(game, 1);
+        }
+        // The drop contributes 2gh to v² even on the slowest setting.
+        // Allow for numerical integration and part of a frame of coasting.
+        const double expected = std::sqrt(throttle * throttle + 2 * 980.665 * railRise);
+        const double exitSpeed = std::abs(motor.travelSpeed());
+        EXPECT(motor.at.id == 1 && motor.travelSpeed() * throttle > 0);
+        EXPECT(close(exitSpeed, expected, expected * .08));
+        run(game, 6);
+        EXPECT(std::abs(motor.travelSpeed()) < exitSpeed);
+        EXPECT(std::abs(motor.travelSpeed()) > std::abs(throttle));
+        EXPECT(close(motor.speed, throttle));
+        if (throttle == 27) {
+            const double coasting = motor.travelSpeed();
+            for (int i = 0; i < 5; ++i) {
+                game.press("minus");
+            }
+            EXPECT(close(motor.speed, 2) && close(motor.travelSpeed(), coasting));
+            game.press("t");
+            EXPECT(!motor.running && close(motor.travelSpeed(), 0));
+        }
+    }
+}
+
+void descendingIntoSwitch() {
+    for (int facing : {-1, 1}) {
+        auto layout = junction("left");
+        layout.objects.at(1) = Object{1, "incline", {{240, 300, 0}, 180}};
+        layout.objects.at(2).branch = 1;
+        const double crest = rails().at("incline").paths.front().length;
+        const Id lead = facing < 0 ? 5 : 6, tail = facing < 0 ? 6 : 5;
+        layout.objects.at(lead).at = {1, 0, crest - 16, facing};
+        layout.objects.at(tail).at = {1, 0, crest, facing};
+        layout.objects.at(5).speed = -2. * facing;
+        // A parked engine just beyond the points should stop the whole train.
+        layout.objects.emplace(7, Object{7, "engine"});
+        layout.objects.at(7).at = {4, 0, 30, 1};
+        Sandbox game;
+        seed(game, layout);
+        EXPECT(game.couple(6) && game.operate(5));
+        double peak = 0;
+        for (int i = 0; object(game, 5).running; ++i) {
+            EXPECT(i < 60);
+            game.tick(1. / 30.);
+            peak = std::max(peak, std::abs(object(game, 5).travelSpeed()));
+            expectGap(game, 5, 6);
+        }
+        EXPECT(peak > 120 && object(game, lead).at.id == 4);
+        EXPECT(object(game, tail).at.id == 2 && object(game, tail).at.path == 1);
+        const double gap = (position(game, 7) - position(game, lead)).length();
+        EXPECT(gap >= 14.5 && gap < 15.25);
+    }
+}
+
 double curveLean(int direction, double speed) {
     auto layout = junction(direction > 0 ? "right" : "left");
+    const int outward = -direction;
     layout.objects.at(2).branch = 1;
     layout.objects.at(5).speed = speed;
     const Pose exit = layout.objects.at(4).pose;
@@ -355,8 +426,8 @@ double curveLean(int direction, double speed) {
         if (speed <= 27) {
             EXPECT(close(roll, 0) && close(coach, 0));
         }
-        peak = std::max(peak, direction * roll);
-        coachPeak = std::max(coachPeak, direction * coach);
+        peak = std::max(peak, outward * roll);
+        coachPeak = std::max(coachPeak, outward * coach);
         largestStep = std::max(largestStep, std::abs(roll - previous));
         previous = roll;
     }
@@ -372,7 +443,7 @@ double curveLean(int direction, double speed) {
         for (int i = 0; object(game, 5).at.id != 1; ++i) {
             EXPECT(i < 300 && object(game, 5).running);
             run(game, 1);
-            reversePeak = std::max(reversePeak, direction * vehiclePart(game.frame(1), 5).roll);
+            reversePeak = std::max(reversePeak, outward * vehiclePart(game.frame(1), 5).roll);
         }
         EXPECT(reversePeak > 5 && reversePeak <= 7.001);
         expectGap(game, 5, 6);
@@ -705,6 +776,8 @@ int main() {
     switches();
     reversingAcrossPoints();
     elevatedRoute();
+    downhillGravity();
+    descendingIntoSwitch();
     speedDependentLean();
     clockTower();
     towerCrossing();

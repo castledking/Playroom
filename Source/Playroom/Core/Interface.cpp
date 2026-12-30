@@ -619,8 +619,12 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     }
     if (wheelSpeed || key == "plus" || key == "minus") {
         const bool faster = key == "plus" || key == "wheelup";
-        motor->speed = std::copysign(std::clamp(std::abs(motor->speed) + (faster ? 5 : -5), 2., 90.), motor->speed);
-        motor->setSpeedBias(motor->speedBias);
+        const double throttle = std::clamp(std::abs(motor->speed) + (faster ? 5 : -5), 2., 90.);
+        // Changing cruise speed while freewheeling leaves the train's momentum intact.
+        const double bias =
+            motor->speedBias > .01 ? std::max(0., std::abs(motor->travelSpeed()) - throttle) : motor->speedBias;
+        motor->speed = std::copysign(throttle, motor->speed);
+        motor->setSpeedBias(bias);
         ++edits;
     }
     if (key == "v") {

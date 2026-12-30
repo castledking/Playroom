@@ -40,11 +40,8 @@ struct Object {
     double speedBias = 0; // change in speed magnitude, shared through the engine
     double roll = 0;      // each car's sprung body leans independently
     void setSpeedBias(double bias) {
-        // Motor torque keeps a slow train climbing. A long drop has a terminal speed.
-        // Stay below 2 cm per simulation step so a reversing car can still
-        // guide its neighbour through the shortest permitted switch.
-        speedBias =
-            std::clamp(bias, -.52 * std::abs(speed), std::min(.75 * std::abs(speed), 118. - std::abs(speed)));
+        // Motor torque keeps a slow train climbing. The drive freewheels downhill.
+        speedBias = std::max(bias, -.52 * std::abs(speed));
     }
     double travelSpeed() const { return running ? std::copysign(std::abs(speed) + speedBias, speed) : 0.; }
     bool motor() const { return role == VehicleRole::Engine; }
@@ -223,6 +220,7 @@ class Sandbox {
     void movePlayer(double seconds, Motion motion);
     bool canStand(Vec3 base, double height, double angle) const;
     void animate(double seconds);
+    void advanceTrains(double seconds, const std::vector<Object*>& rollingStock, std::map<Id, Id>& next);
     bool fitsRoom(const Object& candidate) const;
     bool intersects(const Object& candidate) const;
     std::optional<Pose> strutTarget(Id skip, std::optional<Pose>& joint) const;

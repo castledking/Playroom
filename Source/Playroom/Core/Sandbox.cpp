@@ -8,15 +8,29 @@ void vehiclePose(Object& o, double& pitch, const Graph& graph) {
     pitch = deg(std::asin(std::clamp(s.tangent.z, -1., 1.)));
 }
 
-// A geared toy motor resists gravity and restores the requested speed on
-// level track. Integrate dv/dt = -g * sin(grade) - v/tau for the speed bias.
-double trainStep(Object& motor, double slope, double seconds) {
-    constexpr double gravity = 126.; // cm/s² effective pull through the drive gears
-    constexpr double recovery = 1.35; // seconds to shed 63% of an excursion
-    const double before = motor.travelSpeed();
-    const double target = -gravity * recovery * (motor.speed < 0 ? -slope : slope);
-    motor.setSpeedBias(target + (motor.speedBias - target) * std::exp(-seconds / recovery));
-    return (before + motor.travelSpeed()) * .5 * seconds;
+constexpr double gravity = 980.665; // cm/s²
+
+void accelerate(Object& motor, double slope, double seconds) {
+    const double grade = motor.speed < 0 ? -slope : slope;
+    if (grade < 0 || (grade > 0 && motor.speedBias > 0)) {
+        // Freewheel down the grade and spend that momentum on the next climb.
+        const double bias = motor.speedBias - gravity * grade * seconds;
+        motor.setSpeedBias(grade > 0 ? std::max(0., bias) : bias);
+        return;
+    }
+    constexpr double recovery = 1.35; // seconds
+    const double decay = std::exp(-seconds / recovery);
+    if (motor.speedBias > 0) {
+        // Rolling resistance on the flat. Extra drag at high speed keeps
+        // the run-out from a tall drop within a playroom-sized layout.
+        constexpr double dragSpeed = 65.; // cm/s of excess speed
+        motor.setSpeedBias(motor.speedBias * decay / (1. + motor.speedBias * (1. - decay) / dragSpeed));
+    } else {
+        // Under power the motor compensates for part of the uphill load.
+        constexpr double climbLoad = 126.; // cm/s²
+        const double target = -climbLoad * recovery * grade;
+        motor.setSpeedBias(target + (motor.speedBias - target) * decay);
+    }
 }
 
 double turnLean(Vec3 from, Vec3 to, double speed, double seconds) {
@@ -27,7 +41,8 @@ double turnLean(Vec3 from, Vec3 to, double speed, double seconds) {
         return 0;
     }
     const double lateral = speed * (from.x * to.y - from.y * to.x) / seconds;
-    const double angle = deg(std::atan(lateral / 420.));
+    // The sprung body leans outward, opposite the acceleration into the bend.
+    const double angle = -deg(std::atan(lateral / 420.));
     return t * t * (3. - 2. * t) * std::clamp(angle, -7., 7.);
 }
 } // namespace
@@ -642,30 +657,47 @@ void Sandbox::animate(double seconds) {
     // Advance the whole consist atomically. At an open end the train stays
     // together, including when a carriage leads while backing up.
     std::map<Id, Id> next;
-    std::vector<const Object*> rollingStock;
-    const double settle = std::exp(-seconds / .12);
+    std::vector<Object*> rollingStock;
+    double fastest = 0;
     for (auto& [id, o] : state.objects) {
         if (o.parent) {
             next[o.parent] = id;
         }
         if (!o.stored && o.vehicle()) {
-            o.roll *= settle;
-            if (std::abs(o.roll) < 1e-5) {
-                o.roll = 0;
-            }
             rollingStock.push_back(&o);
+            fastest = std::max(fastest, std::abs(o.travelSpeed()));
         }
     }
+    // Limit distance per step so even a fast train can stop close to a
+    // buffer and guide the next car through the shortest switch in reverse.
+    constexpr double maxStep = .75; // cm
+    const int steps = std::max(1, int(std::ceil((fastest + gravity * seconds) * seconds / maxStep)));
+    for (int i = 0; i < steps; ++i) {
+        advanceTrains(seconds / steps, rollingStock, next);
+    }
+}
+
+void Sandbox::advanceTrains(double seconds, const std::vector<Object*>& rollingStock, std::map<Id, Id>& next) {
+    const double settle = std::exp(-seconds / .12);
     struct Move {
         Object* vehicle;
         Cursor at;
         Sample before, after;
+        double weight;
     };
     std::vector<Move> positions;
-    for (auto& [id, motor] : state.objects) {
-        if (!motor.running || motor.stored) {
+    for (auto* car : rollingStock) {
+        car->roll *= settle;
+        if (std::abs(car->roll) < 1e-5) {
+            car->roll = 0;
+        }
+    }
+    for (auto* car : rollingStock) {
+        if (!car->running) {
             continue;
         }
+        Object& motor = *car;
+        const Id id = motor.id;
         // Average the grade under the train, weighting the powered car more
         // heavily. The rear cars can still be climbing as the cab crests.
         positions.clear();
@@ -676,9 +708,12 @@ void Sandbox::animate(double seconds) {
             const double weight = k == id ? 1.5 : 1.;
             slope += weight * here.tangent.z;
             mass += weight;
-            positions.push_back({&vehicle, vehicle.at, here, {}});
+            positions.push_back({&vehicle, vehicle.at, here, {}, weight});
         }
-        const double step = trainStep(motor, slope / mass, seconds);
+        // Sample gravity on both sides of the move to follow the eased
+        // grade at a crest or foot without gaining energy each lap.
+        accelerate(motor, slope / mass, seconds * .5);
+        const double step = motor.travelSpeed() * seconds;
         bool ok = true, blocked = false;
         for (auto& move : positions) {
             const Object& vehicle = *move.vehicle;
@@ -709,11 +744,14 @@ void Sandbox::animate(double seconds) {
             }
         }
         if (ok) {
+            double endSlope = 0;
             for (const auto& move : positions) {
                 move.vehicle->at = move.at;
-                move.vehicle->roll += (1 - settle) * turnLean(move.before.tangent, move.after.tangent,
-                                                              step / seconds, seconds);
+                endSlope += move.weight * move.after.tangent.z;
+                move.vehicle->roll +=
+                    (1 - settle) * turnLean(move.before.tangent, move.after.tangent, step / seconds, seconds);
             }
+            accelerate(motor, endSlope / mass, seconds * .5);
         } else {
             motor.running = false;
             motor.speedBias = 0;
