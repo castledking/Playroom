@@ -144,7 +144,7 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
                  {"Ctrl + C / V", "Copy or paste"},
                  {"Ctrl + D / Del", "Duplicate or store"},
                  {"Ctrl + Z / Y", "Undo or redo"},
-                 {"F5 / F9", "Save or load  ·  [ ] slot"}});
+                 {sessionOnly ? "Esc" : "F5 / F9", sessionOnly ? "Pause or cancel" : "Save or load  ·  [ ] slot"}});
         section(x + 440, y + 376, "Railway",
                 {{"F / Shift + F", "Extend from either end"},
                  {"1–5", "Curve, rails, engine, car"},
@@ -284,7 +284,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
     p.mark(41, 37);
     p.label(88, 36, badge - 154, 27, mode, cream, true);
     p.box(badge - 57, 34, 69, 32, 0x30544f, 9);
-    p.center(badge - 57, 39, 69, 21, "Slot " + std::to_string(saveSlot), gold);
+    p.center(badge - 57, 39, 69, 21, sessionOnly ? "Web" : "Slot " + std::to_string(saveSlot), gold);
     if (!watch) {
         unsigned tint = holding() ? (ghost.valid ? mint : 0xff725e) : white;
         p.box(cx - 3, cy - 3, 6, 6, deep, 3, .88);

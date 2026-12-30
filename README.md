@@ -6,6 +6,19 @@
 
 ## Playing Playroom
 
+[Download for Linux, Windows or macOS](https://castled.codes/playroom/downloads/) · [GitHub Releases](https://github.com/castledking/Playroom/releases)
+
+### Browser Grand Tour
+
+[Play Grand Tour in your browser](https://castled.codes/playroom/) with a keyboard, mouse and WebGL 2.
+The web preview opens above the city with four trains running. **WASD** moves the camera, **Space / C**
+changes height and **B** switches to walking. Aim at a train and press **V** to ride. Use **Tab** for
+toys, **H** for controls and **Esc** to cancel or pause.
+
+The browser keeps edits and undo history in memory. Resetting or reloading restores the published room.
+This tour uses the [web build](Tools/Web/README.md) of the desktop preview renderer and a separate
+layout from the downloadable Grand Tour.
+
 ### Linux release
 
 Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/download/v0.3.0/Playroom-Linux.AppImage)**. From the download directory, make it executable and launch it.
@@ -24,10 +37,10 @@ tar -xzf Playroom-Linux.tar.gz
 
 ### Windows and macOS previews
 
-Download [Desktop Preview 3](https://github.com/castledking/Playroom/releases/tag/desktop-preview-3) for your platform. Extract the entire ZIP and keep the folder together.
+Download [Desktop Preview 3](https://github.com/castledking/Playroom/releases/tag/v0.3.0) for your platform. Extract the entire ZIP and keep the folder together.
 
-- [Windows x64](https://github.com/castledking/Playroom/releases/download/desktop-preview-3/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
-- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/desktop-preview-3/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
+- [Windows x64](https://github.com/castledking/Playroom/releases/download/v0.3.0/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
+- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/v0.3.0/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
 
 These previews use the same C++ sandbox, Grand Tour, City Express, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
 

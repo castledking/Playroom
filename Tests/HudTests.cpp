@@ -433,6 +433,27 @@ void autosaveMenu(double aspect) {
 } // namespace
 
 int main() {
+    {
+        Sandbox web;
+        web.setSessionOnly(true);
+        const auto entrance = web.camera();
+        web.enterBuildView({{513, 335, 125}, 101, -24, 86});
+        web.press("b");
+        REQUIRE(web.camera().yaw == entrance.yaw && web.camera().pitch == entrance.pitch);
+        auto visible = [&](std::string_view label) {
+            const auto frame = web.frame(wide);
+            return std::any_of(frame.hud.begin(), frame.hud.end(),
+                               [&](const Ink& ink) { return ink.text.find(label) != std::string::npos; });
+        };
+        web.press("rightbracket");
+        REQUIRE(web.slot() == 1 && visible("Web") && !visible("Slot "));
+        web.press("h");
+        REQUIRE(visible("Pause or cancel") && !visible("F5") && !visible("F9"));
+        web.press("escape");
+        web.press("tab");
+        web.press("rightbracket");
+        REQUIRE(web.typing() && web.slot() == 1);
+    }
     for (double aspect : {9. / 16, 4. / 3, wide, 21. / 9}) {
         physicalTotes(aspect);
         gameMenu(aspect);

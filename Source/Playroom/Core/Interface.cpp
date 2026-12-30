@@ -360,6 +360,10 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
         watch = 0;
         fly = !fly;
         if (!fly) {
+            if (walkView) {
+                view = *walkView;
+                walkView.reset();
+            }
             view.pos = feet + Vec3{0, 0, crouched ? 94. : 159.};
         }
         notice(fly ? "Building camera     /     Space  rise     C  descend" : "Back on foot");
@@ -377,7 +381,7 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
         grid = !grid;
         notice(grid ? "5 cm grid on" : "Grid off");
     }
-    if (key == "leftbracket" || key == "rightbracket") {
+    if (!sessionOnly && (key == "leftbracket" || key == "rightbracket")) {
         saveSlot = (saveSlot + (key == "leftbracket" ? 7 : 9)) % 9 + 1;
         notice("Layout " + std::to_string(saveSlot) + "     /     F5  save     F9  load");
         return;

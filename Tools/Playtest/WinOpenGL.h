@@ -22,7 +22,7 @@ namespace {
     X(glDeleteProgram, PFNGLDELETEPROGRAMPROC)                                                                    \
     X(glDeleteShader, PFNGLDELETESHADERPROC)                                                                      \
     X(glDeleteVertexArrays, PFNGLDELETEVERTEXARRAYSPROC)                                                          \
-    X(glDrawArraysInstanced, PFNGLDRAWARRAYSINSTANCEDPROC)                                                        \
+    X(glDrawElementsInstanced, PFNGLDRAWELEMENTSINSTANCEDPROC)                                                    \
     X(glEnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)                                                \
     X(glFramebufferTexture2D, PFNGLFRAMEBUFFERTEXTURE2DPROC)                                                      \
     X(glGenBuffers, PFNGLGENBUFFERSPROC)                                                                          \

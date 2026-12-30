@@ -1,9 +1,17 @@
 #pragma once
 
-// OpenGL playtest only. Light positions and the inside corner follow the room plan.
+// Native OpenGL and WebGL 2 share the same scene and HUD shaders.
 namespace shaders {
+#ifdef __EMSCRIPTEN__
+constexpr const char* preamble = "#version 300 es\n"
+                                 "precision highp float;\n"
+                                 "precision highp int;\n"
+                                 "precision highp sampler2DShadow;\n";
+#else
+constexpr const char* preamble = "#version 330\n";
+#endif
+
 constexpr const char* scene = R"GLSL(
-#version 330
 layout(location=0) in vec3 vertex;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 center;
@@ -41,10 +49,9 @@ void main() {
 }
 )GLSL";
 
-constexpr const char* depth = "#version 330\nvoid main() {}";
+constexpr const char* depth = "void main() {}";
 
 constexpr const char* lighting = R"GLSL(
-#version 330
 in vec3 world, N, shadow, local, albedoTint;
 flat in float material;
 flat in mat3 basis;
@@ -155,7 +162,6 @@ void main() {
 )GLSL";
 
 constexpr const char* hud = R"GLSL(
-#version 330
 uniform vec4 rect;
 uniform vec2 scale;
 out vec2 uv;
@@ -165,7 +171,6 @@ void main() {
 }
 )GLSL";
 constexpr const char* ink = R"GLSL(
-#version 330
 uniform sampler2D label;
 uniform bool isLabel, isIcon;
 uniform vec4 tint, rect;
@@ -185,4 +190,4 @@ void main() {
     }
 }
 )GLSL";
-}
+} // namespace shaders

@@ -334,6 +334,7 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
     rebuild();
     doorYaw = state.open ? openLimit : 0;
     fly = crouched = false;
+    walkView.reset();
     feet = room.spawn;
     view = {feet + Vec3{0, 0, 159}, room.spawnYaw, -10};
     notice(moved.empty() && state.next == firstNew && !raised ? "Layout restored"

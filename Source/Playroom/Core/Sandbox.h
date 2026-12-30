@@ -75,6 +75,10 @@ class Sandbox {
     Frame frame(double aspect) const;
     Camera camera() const;
     void enterBuildView(Camera eye) {
+        if (!fly) {
+            // A showcase can face away from the entrance. Keep the walk-in view.
+            walkView = view;
+        }
         watch = 0;
         fly = true;
         view = eye;
@@ -85,6 +89,7 @@ class Sandbox {
     void pointer(double x, double y, double aspect, bool click = false);
     bool typing() const { return panel == Panel::Catalogue; }
     int slot() const { return saveSlot; }
+    void setSessionOnly(bool enabled) { sessionOnly = enabled; }
     unsigned editRevision() const { return edits; }
     void setSlot(int number) { saveSlot = std::clamp(number, 1, 9); }
     bool canPause() const { return !menuOpen() && !holding() && !watch && marked.empty(); }
@@ -129,12 +134,14 @@ class Sandbox {
     unsigned revision = 1;
     unsigned edits = 0; // Committed player actions only, independent of mesh refreshes.
     Camera view;
+    std::optional<Camera> walkView;
     Vec3 feet;
     bool fly = false, crouched = false, grid = false;
     double doorYaw = 0, openLimit = 0;
     Id selected = 0, lastTrack = 0;
     int buildPath = 0; // build selection only, independent of switch and train state
     int watch = 0, saveSlot = 1;
+    bool sessionOnly = false;
     Proposal ghost;
     std::set<Id> marked;
     Id pivot = 0; // Last plain click or first object in a multi-selection.

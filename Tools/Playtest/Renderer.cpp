@@ -2,7 +2,10 @@
 #include "Shaders.h"
 #include "ItemIcon.h"
 #include "TrackMesh.h"
-#if defined(_WIN32)
+#if defined(__EMSCRIPTEN__)
+#include <GLES3/gl3.h>
+#include <emscripten/emscripten.h>
+#elif defined(_WIN32)
 #include "WinOpenGL.h"
 #elif defined(__APPLE__)
 #define GL_SILENCE_DEPRECATION
@@ -11,7 +14,9 @@
 #define GL_GLEXT_PROTOTYPES
 #include <SDL_opengl.h>
 #endif
+#ifndef __EMSCRIPTEN__
 #include <SDL_ttf.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <map>
@@ -26,7 +31,8 @@ GLuint program(const char* vs, const char* fs) {
     GLuint pipeline = glCreateProgram();
     for (auto [type, source] : {std::pair{GL_VERTEX_SHADER, vs}, std::pair{GL_FRAGMENT_SHADER, fs}}) {
         GLuint shader = glCreateShader(type);
-        glShaderSource(shader, 1, &source, nullptr);
+        const char* sources[] = {shaders::preamble, source};
+        glShaderSource(shader, 2, sources, nullptr);
         glCompileShader(shader);
         GLint ok;
         glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
@@ -70,35 +76,53 @@ struct Vertex {
     Point p, n;
     Point tint = Vec3{1, 1, 1};
 };
-std::vector<Vertex> mesh(Form form) {
-    std::vector<Vertex> out;
-    auto quad = [&](Vertex a, Vertex b, Vertex c, Vertex d) { out.insert(out.end(), {a, b, c, a, c, d}); };
+struct Geometry {
+    std::vector<Vertex> vertices;
+    std::vector<unsigned> indices;
+    void quad(unsigned a, unsigned b, unsigned c, unsigned d) {
+        indices.insert(indices.end(), {a, b, c, a, c, d});
+    }
+};
+Geometry mesh(Form form) {
+    Geometry out;
     if (form == Form::Box) {
         const Vec3 axes[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         for (int i = 0; i < 3; ++i) {
             for (double s : {-1., 1.}) {
                 Vec3 n = axes[i] * s, u = axes[(i + 1) % 3], v = axes[(i + 2) % 3] * s;
-                quad({n - u - v, n}, {n + u - v, n}, {n + u + v, n}, {n - u + v, n});
+                const unsigned a = out.vertices.size();
+                out.vertices.insert(out.vertices.end(),
+                                    {{n - u - v, n}, {n + u - v, n}, {n + u + v, n}, {n - u + v, n}});
+                out.quad(a, a + 1, a + 2, a + 3);
             }
         }
     } else {
-        for (int i = 0; i < 24; ++i) {
-            Vec3 a = Vec3{1, 0, 0}.rotated(i * 15.), b = a.rotated(15.), top{0, 0, 1}, bottom{0, 0, -1};
+        const Vec3 top{0, 0, 1}, bottom{0, 0, -1};
+        constexpr unsigned segments = 24;
+        if (form == Form::Cylinder) {
+            out.vertices = {{top, top}, {bottom, bottom}};
+        }
+        for (unsigned i = 0; i < segments; ++i) {
+            const Vec3 dir = Vec3{1, 0, 0}.rotated(i * 15.);
+            const unsigned a = out.vertices.size();
             if (form == Form::Cylinder) {
-                quad({a + bottom, a}, {b + bottom, b}, {b + top, b}, {a + top, a});
-                out.insert(out.end(), {{top, top},
-                                       {a + top, top},
-                                       {b + top, top},
-                                       {bottom, bottom},
-                                       {b + bottom, bottom},
-                                       {a + bottom, bottom}});
+                // The smooth side and the two flat caps have separate normals.
+                const unsigned b = 2 + (i + 1) % segments * 4;
+                out.vertices.insert(
+                    out.vertices.end(),
+                    {{dir + bottom, dir}, {dir + top, dir}, {dir + top, top}, {dir + bottom, bottom}});
+                out.quad(a, b, b + 1, a + 1);
+                out.indices.insert(out.indices.end(), {0, a + 2, b + 2, 1, b + 3, a + 3});
             } else {
-                auto at = [&](Vec3 dir, int j) -> Vertex {
-                    Vec3 v = dir * std::cos(rad(j * 15.)) + top * std::sin(rad(j * 15.));
-                    return {v, v};
-                };
-                for (int j = -6; j < 6; ++j) {
-                    quad(at(a, j), at(b, j), at(b, j + 1), at(a, j + 1));
+                constexpr unsigned rows = segments / 2 + 1;
+                const unsigned b = (i + 1) % segments * rows;
+                for (unsigned j = 0; j < rows; ++j) {
+                    const double angle = rad(j * 15. - 90.);
+                    const Vec3 v = dir * std::cos(angle) + top * std::sin(angle);
+                    out.vertices.push_back({v, v});
+                    if (j > 0) {
+                        out.quad(a + j - 1, b + j - 1, b + j, a + j);
+                    }
                 }
             }
         }
@@ -106,24 +130,25 @@ std::vector<Vertex> mesh(Form form) {
     return out;
 }
 
-std::vector<Vertex> mesh(const RailDef& definition, bool raised, int branch) {
-    const auto data = trackMesh(definition, raised, branch);
-    std::vector<Vertex> out;
-    out.reserve(data.indices.size());
+Geometry mesh(const RailDef& definition, bool raised, int branch) {
+    auto data = trackMesh(definition, raised, branch);
+    Geometry out;
+    out.vertices.reserve(data.vertices.size());
+    for (const auto& v : data.vertices) {
+        out.vertices.push_back({v.position, v.normal, rgb(v.color)});
+    }
     // Unreal winds its triangles opposite to our OpenGL primitives.
-    for (size_t i = 0; i < data.indices.size(); i += 3) {
-        for (int corner : {0, 2, 1}) {
-            const auto& v = data.vertices[data.indices[i + corner]];
-            out.push_back({v.position, v.normal, rgb(v.color)});
-        }
+    out.indices = std::move(data.indices);
+    for (size_t i = 0; i < out.indices.size(); i += 3) {
+        std::swap(out.indices[i + 1], out.indices[i + 2]);
     }
     return out;
 }
 
 // The collision proxy is a stack of solid drums. A single hollow skin
 // lets the bulbs show through without blending overlapping end caps.
-std::vector<Vertex> lampShade() {
-    std::vector<Vertex> out;
+Geometry lampShade() {
+    Geometry out;
     for (int i = 0; i < 8; ++i) {
         const Vec3 a = Vec3{1, 0, 0}.rotated(45. * i - 22.5), b = a.rotated(45.);
         auto pane = [&](double u, double v) -> Vertex {
@@ -135,9 +160,13 @@ std::vector<Vertex> lampShade() {
             // continuous across each panel's tapering triangular strips.
             return {point, normal, Vec3{u * std::cos(angle), v, std::cos(angle)}};
         };
-        for (int j = 0; j < 12; ++j) {
-            const double lo = j / 12., hi = (j + 1) / 12.;
-            out.insert(out.end(), {pane(0, lo), pane(1, lo), pane(1, hi), pane(0, lo), pane(1, hi), pane(0, hi)});
+        for (int j = 0; j <= 12; ++j) {
+            const unsigned a = out.vertices.size();
+            out.vertices.push_back(pane(0, j / 12.));
+            out.vertices.push_back(pane(1, j / 12.));
+            if (j > 0) {
+                out.quad(a - 2, a - 1, a + 1, a);
+            }
         }
     }
     return out;
@@ -226,15 +255,19 @@ void attribute(int index, int count, size_t stride, size_t start, bool instanced
     glVertexAttribDivisor(index, instanced);
 }
 struct Mesh {
-    GLuint vao = 0, vertices = 0;
+    GLuint vao = 0, vertices = 0, indices = 0;
+    mutable GLuint instanceBuffer = 0;
     GLsizei count = 0;
-    void init(const std::vector<Vertex>& data) {
-        count = data.size();
+    void init(const Geometry& data) {
+        count = data.indices.size();
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
         glGenBuffers(1, &vertices);
         glBindBuffer(GL_ARRAY_BUFFER, vertices);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * count, data.data(), GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * data.vertices.size(), data.vertices.data(), GL_STATIC_DRAW);
+        glGenBuffers(1, &indices);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(unsigned) * count, data.indices.data(), GL_STATIC_DRAW);
         attribute(0, 3, sizeof(Vertex), 0);
         attribute(1, 3, sizeof(Vertex), sizeof(Point));
         attribute(7, 3, sizeof(Vertex), 2 * sizeof(Point));
@@ -244,15 +277,21 @@ struct Mesh {
             return;
         }
         glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, batch.buffer);
-        for (int i = 0; i < 5; ++i) {
-            attribute(i + 2, i == 4 ? 4 : 3, sizeof(Instance), i * sizeof(Point), true);
+        // The VAO retains this binding. Most track moulds draw only the
+        // stationary batch, so their attributes need setting just once.
+        if (instanceBuffer != batch.buffer) {
+            instanceBuffer = batch.buffer;
+            glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+            for (int i = 0; i < 5; ++i) {
+                attribute(i + 2, i == 4 ? 4 : 3, sizeof(Instance), i * sizeof(Point), true);
+            }
         }
-        glDrawArraysInstanced(GL_TRIANGLES, 0, count, batch.items.size());
+        glDrawElementsInstanced(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr, batch.items.size());
     }
     ~Mesh() {
         glDeleteVertexArrays(1, &vao);
         glDeleteBuffers(1, &vertices);
+        glDeleteBuffers(1, &indices);
     }
 };
 
@@ -316,6 +355,36 @@ struct Label {
     GLuint texture;
     int w, h;
 };
+#ifdef __EMSCRIPTEN__
+// On cache misses rasterize directly into the bound texture at framebuffer
+// resolution. The scratch canvas stays offscreen and uses the OS's UI font.
+EM_JS(int, uploadWebLabel, (const char* utf8, int width, int height, int bold), {
+    const text = UTF8ToString(utf8);
+    const canvas = Module['playroomText'] || (Module['playroomText'] = document.createElement('canvas'));
+    const ctx = canvas.getContext('2d');
+    let size = Math.max(1, Math.round(.78 * height));
+    for (;;) {
+        const font = (bold ? '700 ' : '400 ') + size + 'px system-ui, sans-serif';
+        ctx.font = font;
+        const m = ctx.measureText(text);
+        const left = Math.max(0, Math.ceil(m.actualBoundingBoxLeft || 0));
+        const w = left + Math.ceil(Math.max(m.width, m.actualBoundingBoxRight || 0));
+        const ascent = m.fontBoundingBoxAscent || .8 * size;
+        const descent = m.fontBoundingBoxDescent || .2 * size;
+        const fit = Math.min(width / Math.max(1, w), height / (ascent + descent));
+        if (fit >= 1 || size <= 1) {
+            canvas.width = Math.max(1, Math.min(w, width));
+            canvas.height = height;
+            ctx.font = font;
+            ctx.fillStyle = '#fff';
+            ctx.fillText(text, left, Math.round((height + ascent - descent) / 2));
+            GLctx.texImage2D(GLctx.TEXTURE_2D, 0, GLctx.RGBA8, GLctx.RGBA, GLctx.UNSIGNED_BYTE, canvas);
+            return canvas.width;
+        }
+        size = Math.max(1, Math.floor(size * fit));
+    }
+});
+#else
 TTF_Font* openFace(int size, bool bold) {
 #if defined(_WIN32)
     const char* windows = SDL_getenv("WINDIR");
@@ -342,8 +411,11 @@ TTF_Font* openFace(int size, bool bold) {
     }
     throw std::runtime_error(std::string("Cannot open a system UI font: ") + TTF_GetError());
 }
+#endif
 struct FontCache {
+#ifndef __EMSCRIPTEN__
     std::map<std::pair<int, bool>, TTF_Font*> fonts;
+#endif
     std::map<std::tuple<int, int, bool, std::string>, Label> labels;
     void clear() {
         for (const auto& [key, label] : labels) {
@@ -351,6 +423,7 @@ struct FontCache {
         }
         labels.clear();
     }
+#ifndef __EMSCRIPTEN__
     TTF_Font* face(int size, bool bold) {
         auto& font = fonts[{size, bold}];
         if (!font) {
@@ -358,6 +431,7 @@ struct FontCache {
         }
         return font;
     }
+#endif
     Label get(const std::string& text, int width, int height, bool bold) {
         if (labels.size() > 320) {
             clear();
@@ -366,6 +440,8 @@ struct FontCache {
         if (auto it = labels.find(key); it != labels.end()) {
             return it->second;
         }
+        Label label{0, width, height};
+#ifndef __EMSCRIPTEN__
         // Fit by changing the rasterized font size. Draw the final texture 1:1.
         int size = std::max(1, int(std::round(.78 * height)));
         auto* font = face(size, bold);
@@ -385,23 +461,31 @@ struct FontCache {
         if (!surface) {
             throw std::runtime_error(TTF_GetError());
         }
-        Label label{0, surface->w, surface->h};
+        label.w = surface->w;
+        label.h = surface->h;
+#endif
         glGenTextures(1, &label.texture);
         glBindTexture(GL_TEXTURE_2D, label.texture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+#ifdef __EMSCRIPTEN__
+        label.w = uploadWebLabel(text.c_str(), width, height, bold);
+#else
         glPixelStorei(GL_UNPACK_ROW_LENGTH, surface->pitch / 4);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, label.w, label.h, 0, GL_BGRA, GL_UNSIGNED_BYTE, surface->pixels);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         SDL_FreeSurface(surface);
+#endif
         labels.emplace(std::move(key), label);
         return label;
     }
     ~FontCache() {
         clear();
+#ifndef __EMSCRIPTEN__
         for (const auto& [size, font] : fonts) {
             TTF_CloseFont(font);
         }
+#endif
     }
 };
 } // namespace
@@ -421,6 +505,9 @@ struct Renderer::Impl {
     GLuint depth = program(shaders::scene, shaders::depth);
     GLuint hud = program(shaders::hud, shaders::ink);
     GLuint map, fbo, quad;
+#ifdef __EMSCRIPTEN__
+    GLuint stationaryMap, stationaryFbo;
+#endif
     explicit Impl(const Room& room) {
         // Both passes must use the same world bounds for the sun's shadow map.
         auto dimensions = [&](GLuint pipeline) {
@@ -442,6 +529,14 @@ struct Renderer::Impl {
         }
         shade.init(lampShade());
         glGenVertexArrays(1, &quad);
+#ifdef __EMSCRIPTEN__
+        initShadowMap(stationaryMap, stationaryFbo);
+#endif
+        initShadowMap(map, fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    static void initShadowMap(GLuint& map, GLuint& fbo) {
         glGenFramebuffers(1, &fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glGenTextures(1, &map);
@@ -454,13 +549,16 @@ struct Renderer::Impl {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, map, 0);
+#ifdef __EMSCRIPTEN__
+        const GLenum none = GL_NONE;
+        glDrawBuffers(1, &none);
+#else
         glDrawBuffer(GL_NONE);
+#endif
         glReadBuffer(GL_NONE);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             throw std::runtime_error("OpenGL depth buffer unavailable");
         }
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
     ~Impl() {
         for (const auto& [key, texture] : icons) {
@@ -468,6 +566,10 @@ struct Renderer::Impl {
         }
         glDeleteTextures(1, &map);
         glDeleteFramebuffers(1, &fbo);
+#ifdef __EMSCRIPTEN__
+        glDeleteTextures(1, &stationaryMap);
+        glDeleteFramebuffers(1, &stationaryFbo);
+#endif
         glDeleteVertexArrays(1, &quad);
         for (auto pipeline : {scene, depth, hud}) {
             glDeleteProgram(pipeline);
@@ -489,8 +591,7 @@ struct Renderer::Impl {
         }
         return texture;
     }
-    void prepare(const Frame& frame) {
-        const bool dirty = frame.revision != revision;
+    void prepare(const Frame& frame, bool dirty) {
         moving.clear();
         ghost.clear();
         if (dirty) {
@@ -520,16 +621,33 @@ struct Renderer::Impl {
         ghost.upload();
         revision = frame.revision;
     }
-    void world(const Camera& camera, int w, int h) {
+    void world(const Frame& frame, int w, int h) {
+        const bool dirty = frame.revision != revision;
+        prepare(frame, dirty);
+        const auto& camera = frame.camera;
         glEnable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         glDisable(GL_CULL_FACE);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glViewport(0, 0, resolution, resolution);
-        glClear(GL_DEPTH_BUFFER_BIT);
         glUseProgram(depth);
         glUniform1i(glGetUniformLocation(depth, "depthOnly"), 1);
+#ifdef __EMSCRIPTEN__
+        // The sun and room stay fixed when the camera moves. Reuse their
+        // depth and only rasterize the trains and door between layout edits.
+        if (dirty) {
+            glBindFramebuffer(GL_FRAMEBUFFER, stationaryFbo);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            stationary.draw(meshes);
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, stationaryFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        glBlitFramebuffer(0, 0, resolution, resolution, 0, 0, resolution, resolution, GL_DEPTH_BUFFER_BIT,
+                          GL_NEAREST);
+#else
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glClear(GL_DEPTH_BUFFER_BIT);
         stationary.draw(meshes);
+#endif
         moving.draw(meshes);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, w, h);
@@ -573,7 +691,12 @@ struct Renderer::Impl {
         const auto rect = glGetUniformLocation(hud, "rect"), tint = glGetUniformLocation(hud, "tint");
         const auto isLabel = glGetUniformLocation(hud, "isLabel"), isIcon = glGetUniformLocation(hud, "isIcon");
         const auto radius = glGetUniformLocation(hud, "radius");
+#ifdef __EMSCRIPTEN__
+        // The sampler must be complete even for untextured HUD rectangles.
+        glBindTexture(GL_TEXTURE_2D, text.get(" ", 1, 1, false).texture);
+#else
         glBindTexture(GL_TEXTURE_2D, 0);
+#endif
         for (const auto& ink : items) {
             const Point c = rgb(ink.color);
             glUniform4f(tint, c.x, c.y, c.z, ink.opacity);
@@ -611,6 +734,7 @@ Renderer::Renderer(const Room& room) {
 }
 Renderer::~Renderer() = default;
 void Renderer::verifyFonts() {
+#ifndef __EMSCRIPTEN__
     // Run this check without a window or GL context on hosted builders.
     for (bool bold : {false, true}) {
         std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> font(openFace(20, bold), TTF_CloseFont);
@@ -620,9 +744,9 @@ void Renderer::verifyFonts() {
         }
         SDL_FreeSurface(label);
     }
+#endif
 }
 void Renderer::draw(const Frame& frame, int width, int height) {
-    impl->prepare(frame);
-    impl->world(frame.camera, width, height);
+    impl->world(frame, width, height);
     impl->overlay(frame.hud, width, height);
 }
