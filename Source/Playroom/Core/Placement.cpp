@@ -29,6 +29,11 @@ Pose attach(const Port& socket, const Port& entry) {
     return {socket.pos - entry.pos.rotated(yaw), yaw};
 }
 
+bool fitsSummit(const RailDef& def, double height) {
+    return mountainRamp(def.key) &&
+           std::abs(mountainFoot(def.key) + def.ports[def.paths.front().to].pos.z - height) < .001;
+}
+
 Pose onTrestle(Pose seat, const std::string& key, double rotation) {
     seat.yaw = std::remainder(seat.yaw + rotation, 360.);
     if (isBridge(key)) {
@@ -745,7 +750,7 @@ void Sandbox::project() {
         const auto summit = summitPose(*mountain);
         const auto& def = rails().at(o.key);
         const auto& path = def.paths.front();
-        const bool approach = mountainRamp(o.key) && std::abs(def.ports[path.to].pos.z - summit.pos.z) < .001;
+        const bool approach = fitsSummit(def, summit.pos.z);
         const auto& entry = def.ports[approach || flipped ? path.to : path.from];
         if (approach || !graph.nearest(summit.world({4, 0, 0}), 1.)) {
             o.pose = attach({summit.pos, summit.yaw + (approach ? 180 : 0)}, entry);
@@ -762,8 +767,10 @@ void Sandbox::project() {
         const double range = std::min(limit, h.distance);
         // A floor projection loses an entire storey and shifts the cursor
         // sideways. Mate to the actual open socket before applying the grid.
+        const double foot = mountainFoot(o.key);
         const std::optional<double> height =
-            raise ? std::optional<double>(raise + (bridge ? levelHeight(o.key) : entry.pos.z)) : std::nullopt;
+            (raise || foot) ? std::optional<double>(raise + (bridge ? levelHeight(o.key) : foot + entry.pos.z))
+                            : std::nullopt;
         const auto socket = graph.aimedPort(view.pos, dir, range, o.id, entry.type, height);
         if (socket && (socket->pos.z > .001 || (flipped && !isIncline(o.key)))) {
             const auto& path = incomingRoute(def, socket->pos.z);
@@ -772,6 +779,18 @@ void Sandbox::project() {
                        def.ports[(fromTop || (alpineCurl(o.key) && socket->pos.z > .001)) ? path.to : path.from]);
             ghost = propose(o, true);
             return;
+        }
+        // The arch itself is a much easier target than the narrow seam.
+        // Its other end faces the curl, which can still be fitted later.
+        if (!raise && !flipped && !socket && o.key == "alpine.approach") {
+            const auto hit = trace(view.pos, dir, o.id, false, true);
+            const auto* hill = state.get(hit.id);
+            if (hill && hit.distance <= limit && hill->key == "alpine.hill" && !linked(hill->id, 1)) {
+                const auto& crown = rails().at(hill->key).ports[1];
+                o.pose = attach({hill->pose.world(crown.pos), hill->pose.yaw + crown.yaw}, entry);
+                ghost = propose(o, true);
+                return;
+            }
         }
         if (!raise && !socket && !floorStructure(o.key)) {
             if (const auto seat = strutTop(range)) {
@@ -833,7 +852,8 @@ void Sandbox::project() {
         projectPaste(target + nudge + Vec3{0, 0, raise}, aligned);
         return;
     }
-    o.pose = {target + nudge + Vec3{0, 0, raise + (bridge ? levelHeight(o.key) : 0)}, spin};
+    const double lift = bridge ? levelHeight(o.key) : target.z == 0 ? mountainFoot(o.key) : 0.;
+    o.pose = {target + nudge + Vec3{0, 0, raise + lift}, spin};
     if (flipped) {
         // Even away from a socket, keep the chosen end under the cursor.
         const auto& def = rails().at(o.key);
@@ -1149,9 +1169,13 @@ bool Sandbox::commit(Proposal placement) {
     } else if (alpineCurl(o.key)) {
         notice("F  add tunnel hill     /     E  switch the lower end");
     } else if (o.key == "alpine.hill") {
-        notice("F  add the summit incline");
+        notice(linked(o.id, 1) ? "F  add the mountain curl" : "F  add the mountain ramp");
     } else if (mountainBase(o.key)) {
         notice("F  add green end stop     /     Hold a track and press F to continue");
+    } else if (continuesDownhill(o)) {
+        notice(o.key == "alpine.approach" ? "F  add the tunnel hill" : "F  add the mountain ramp");
+    } else if (o.key == "alpine.approach" && !linked(o.id, 1)) {
+        notice("F  add lodge     /     Shift+F  climb to classic summit");
     } else if (mountainRamp(o.key) && !linked(o.id, 1)) {
         notice("F  add the Mountain at the summit");
     } else if (o.key == "mountain") {
@@ -1192,6 +1216,20 @@ void Sandbox::selectPath(const Object& track, int index) {
     notice(label + "     /     F  extend     RMB  choose track");
 }
 
+// The mountain is scenery, so an approach fitted to a bare summit has
+// two open sockets. Continue from the foot just as with a fitted end stop.
+bool Sandbox::continuesDownhill(const Object& ramp) const {
+    if (!mountainFoot(ramp.key) || linked(ramp.id, 0)) {
+        return false;
+    }
+    if (linked(ramp.id, 1)) {
+        return true;
+    }
+    const auto* summit = limitedPiece(ramp.key == "alpine.approach" ? "alpine.lodge" : "mountain.base");
+    const auto crest = ramp.pose.world(rails().at(ramp.key).ports[1].pos);
+    return summit && !summit->stored && (summitPose(*summit).pos - crest).length() < .001;
+}
+
 bool Sandbox::extend(bool flip) {
     if (!paste.empty()) {
         notice("Place or cancel the selection first");
@@ -1220,11 +1258,11 @@ bool Sandbox::extend(bool flip) {
             return false;
         }
         const auto summit = summitPose(*base);
-        const auto ramp = alpineLodge(base->key) ? "alpine.ramp" : "incline.mountain";
+        const auto ramp = alpineLodge(base->key) ? "alpine.approach" : "incline.mountain";
         Object top{0, holding() ? ghost.object.key : (flip ? ramp : "mountain.stop")};
         const auto& def = rails().at(top.key);
         const auto& path = def.paths.front();
-        const bool approach = mountainRamp(top.key) && std::abs(def.ports[path.to].pos.z - summit.pos.z) < .001;
+        const bool approach = fitsSummit(def, summit.pos.z);
         const int entry = approach || flipped || (holding() && flip) ? path.to : path.from;
         if (entry < 0) {
             return false;
@@ -1242,7 +1280,8 @@ bool Sandbox::extend(bool flip) {
         return false;
     }
     // A descending ramp may have been connected high end first.
-    const int exit = path.to < 0 || linked(lastTrack, path.to) ? path.from : path.to;
+    const bool down = path.to < 0 || linked(lastTrack, path.to) || (!holding() && continuesDownhill(*base));
+    const int exit = down ? path.from : path.to;
     if (linked(lastTrack, exit)) {
         notice("Both ends are already connected");
         return false;
@@ -1257,7 +1296,9 @@ bool Sandbox::extend(bool flip) {
     const bool low = std::abs(joint.pos.z - metric::summit) < .001;
     // First F fits scenery beneath a crest. Selecting the crest again or
     // holding a rail lets the player continue above that same scenery.
-    const bool offerBase = !holding() && exit == path.to && mountainRamp(base->key) && (classic || low);
+    const bool extendClimb = !holding() && flip && base->key == "alpine.approach" && exit == path.to && low;
+    const bool offerBase =
+        !holding() && !extendClimb && exit == path.to && mountainRamp(base->key) && (classic || low);
     std::string key = selectablePaths(base->key) ? (grayTrack(base->key) ? "gray.short" : "short") : base->key;
     if (offerBase || (holding() && mountainBase(ghost.object.key))) {
         const auto name = holding() ? ghost.object.key : (classic ? "mountain.base" : "alpine.lodge");
@@ -1279,6 +1320,12 @@ bool Sandbox::extend(bool flip) {
     } else if (base->key == "alpine.hill") {
         key = exit == 1 ? "alpine.approach" : "alpine.end";
         descend = exit == 0;
+    } else if (extendClimb) {
+        key = "alpine.extension";
+        flip = false;
+    } else if (base->key == "alpine.extension" && exit == 0) {
+        key = "alpine.approach";
+        descend = true;
     } else if (base->key == "alpine.approach" && exit == 0) {
         key = "alpine.hill";
         descend = true;

@@ -45,22 +45,22 @@ The [Conductor's Crossing instructions](https://service.mattel.com/instruction_s
 
 The [metric constants](../Source/Playroom/Core/Rail.h) keep the two provisional curve radii adjustable. The [track definitions](../Source/Playroom/Core/Rail.cpp) use separate save keys to preserve existing layouts.
 
-`metric.short`, `metric.standard` and `metric.extra` span one, two and three short modules. `metric.curve` and `metric.jumbo` turn 90°. Playroom gives the straight mountain ramps six modules of horizontal run, one short straight longer than the standard incline. The mountain dimensions below are gameplay choices.
+`metric.short`, `metric.standard` and `metric.extra` span one, two and three short modules. `metric.curve` and `metric.jumbo` turn 90°. The Mountain ramp spans six modules, one short straight longer than the standard incline. The optional Summit extension spans eight modules to keep its grade below the standard incline. The mountain dimensions below are gameplay choices.
 
 | Track | Save key | Horizontal run | Rise | Typical route |
 | --- | --- | ---: | ---: | --- |
 | Standard incline | `metric.incline` | 38.10 cm | 10.2 cm | Between adjacent levels |
-| Alpine approach | `alpine.approach` | 45.72 cm | 10.2 cm | Tunnel hill to lodge |
-| Direct alpine ramp | `alpine.ramp` | 45.72 cm | 20.4 cm | Floor to lodge |
-| Classic mountain ramp | `mountain.ramp` | 45.72 cm | 36 cm | Floor to classic summit |
+| Mountain ramp | `alpine.approach` | 45.72 cm | 10.2 cm | Tunnel hill to lodge |
+| Summit extension | `alpine.extension` | 60.96 cm | 15.6 cm | Lodge height to classic summit |
 
 ### Building a mountain
 
 Both the alpine lodge (`alpine.lodge`, 20.4 cm summit) and the classic mountain (`mountain.base`, 36 cm summit) stand on the floor with a bare top. Each summit takes a separate track. Only the track carries the train.
 
 1. Place the ground curl. Its 270° sweep and two built-in cylindrical posts are Playroom design choices. Press **E** to switch between a capped tip (`alpine.end`) and an open connector (`alpine.curl`). Clear the curl and disconnect the lower track before closing the tip.
-2. From the curl, press **F** three times to add the tunnel hill (`alpine.hill`), alpine approach and lodge in order. The hill straddles the ground track and supports the curl’s upper exit at 10.2 cm. For a direct climb, place either full-height mountain ramp and press **F** to fit its matching base.
-3. Select the bare mountain and press **F** to fit the green end stop (`mountain.stop`). It has 24 cm of running track and an 8 cm buffer. To continue through the summit, hold an ordinary rail and press **F** instead. Once the train is clear, select the rail itself to move or store it independently of the mountain.
+2. From the curl, press **F** twice to add the tunnel hill (`alpine.hill`) and Mountain ramp. The hill straddles the ground track and supports the curl’s upper exit at 10.2 cm. You can also point the ramp at the arch to snap it into place.
+3. At the top of the ramp, press **F** for the lodge at 20.4 cm. For the taller mountain, press **Shift+F** to add the Summit extension, then **F** to place the classic mountain. Two 10.2 cm struts fit at the divider between the sections. The half-turn Mountain incline is still available as a separate route from the floor.
+4. Select the bare mountain and press **F** to fit the green end stop (`mountain.stop`). It has 24 cm of running track and an 8 cm buffer. To continue through the summit, hold an ordinary rail and press **F** instead. Once the train is clear, select the rail itself to move or store it independently of the mountain.
 
 The cargo truck and lodge each have loaded and empty states. Delivering a crate changes the lodge to `alpine.tray`. Taking the crate from the bottom tray leaves the summit rail in place.
 
@@ -71,6 +71,8 @@ Three 10.2 cm struts reach 30.6 cm. The **Mountain platform** (`metric.plinth`) 
 With automatic height correction, snap a 10.2 cm strut to a track divider at 36 cm. One click places the platform and the first strut together. Press **F** twice to finish the stack at exactly 36 cm.
 
 ### Earlier saves
+
+The retired direct ramps (`alpine.ramp` and `mountain.ramp`) keep their original 45.72 cm run and 20.4 or 36 cm rise in existing layouts. New builds use the gentler approach from the arch.
 
 On a bundled classic `mountain`, right-click and choose **Detach summit track** to separate the base and green end stop. The rail keeps its original identity so a parked train stays on it. Undo restores the bundle.
 

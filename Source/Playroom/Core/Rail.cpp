@@ -353,8 +353,10 @@ std::map<std::string, RailDef>& registry() {
         const Vec3 lip{halfRun, -metric::jumboRadius, metric::rise}, crown{halfRun, halfRun, metric::rise};
         add({"alpine.hill", {{lip, -90}, {crown, 90}}, {line(0, 1, lip, crown)}});
         // The mountain is scenery. Any standard rail can use its summit shelf.
-        // The short approach follows the hill, the direct ramps start on the floor.
+        // Both sections are gentler than the regular incline, with flat joints.
         add(straight("alpine.approach", metric::rampRun, metric::rise));
+        add(straight("alpine.extension", metric::extensionRun, mountainRise - metric::summit));
+        // Preserve the old floor-to-summit runs and all saved vehicle cursors.
         add(straight("alpine.ramp", metric::rampRun, metric::summit));
         add(straight("mountain.ramp", metric::rampRun, mountainRise));
         add({"mountain.stop", {{{}, 180}}, {line(0, -1, {}, {24, 0, 0})}, -1, 8});

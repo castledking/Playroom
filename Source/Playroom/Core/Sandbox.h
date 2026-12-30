@@ -251,6 +251,7 @@ class Sandbox {
     bool occupied(Id track) const;
     bool setPoints(Object& piece, int branch, int entry = 0);
     bool linked(Id track, int port) const;
+    bool continuesDownhill(const Object& ramp) const;
     void selectPath(const Object& track, int index);
     Object* engineFor(Id id);
     void menu(Panel mode, const std::string& category = "");

@@ -22,6 +22,7 @@ namespace metric {
 inline constexpr double module = 7.62, straight = 2 * module, extra = 3 * module;
 inline constexpr double rise = 10.2, run = 5 * module, summit = 2 * rise;
 inline constexpr double rampRun = run + module;
+inline constexpr double extensionRun = 8 * module;
 inline constexpr double plinth = 3 * (railRise - rise);
 // Provisional centreline radii, independent of the measured straight lengths.
 inline constexpr double standardRadius = 15.24, jumboRadius = 22.86;
@@ -105,8 +106,13 @@ inline constexpr double mountainRise = 3 * railRise;
 inline double summitHeight(const std::string& key) {
     return alpineLodge(key) ? metric::summit : mountainRise;
 }
+// The gentle approach starts on the tunnel arch. Its optional continuation
+// starts at lodge height and gains the remaining height of the classic summit.
+inline double mountainFoot(const std::string& key) {
+    return key == "alpine.approach" ? metric::rise : key == "alpine.extension" ? metric::summit : 0.;
+}
 inline bool mountainRamp(const std::string& key) {
-    return key == "alpine.approach" || key == "alpine.ramp" || key == "mountain.ramp" ||
+    return mountainFoot(key) > 0 || key == "alpine.ramp" || key == "mountain.ramp" ||
            railFamily(key) == "incline.mountain";
 }
 inline bool tunnelHill(const std::string& key) {

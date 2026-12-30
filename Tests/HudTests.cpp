@@ -103,7 +103,9 @@ void physicalTotes(double aspect) {
             REQUIRE(seen.contains("alpine.end") && seen.contains("alpine.hill") && seen.contains("alpine.lodge"));
             REQUIRE(seen.contains("incline.mountain") && !seen.contains("alpine.curl"));
             REQUIRE(seen.contains("mountain.base") && seen.contains("mountain.stop"));
-            REQUIRE(seen.contains("alpine.ramp") && seen.contains("metric.plinth"));
+            REQUIRE(seen.contains("alpine.approach") && seen.contains("alpine.extension"));
+            REQUIRE(!seen.contains("alpine.ramp") && !seen.contains("mountain.ramp"));
+            REQUIRE(seen.contains("metric.plinth"));
         }
     }
     REQUIRE(s.save() == original);

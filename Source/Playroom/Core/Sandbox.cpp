@@ -129,9 +129,10 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         {"alpine.hill", "Mountain tunnel hill  /  Arch"},
         {"alpine.end", "Mountain curl  /  Switchable ramp"},
         {"alpine.curl", "Mountain curl  /  Open connector"},
-        {"alpine.approach", "Mountain ramp  /  Approach from hill"},
-        {"alpine.ramp", "Mountain ramp  /  20.4 cm climb"},
-        {"mountain.ramp", "Mountain ramp  /  36 cm classic climb"},
+        {"alpine.approach", "Mountain ramp  /  Hill arch to lodge"},
+        {"alpine.extension", "Summit extension  /  Lodge height to classic mountain"},
+        {"alpine.ramp", "Legacy direct ramp  /  20.4 cm climb"},
+        {"mountain.ramp", "Legacy direct ramp  /  36 cm climb"},
         {"mountain.stop", "Mountain end stop  /  Green"}};
     for (const auto& [key, def] : rails()) {
         const bool structure = isBridge(key) || key == "station" || isIncline(key) || tunnelHill(key) ||

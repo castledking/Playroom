@@ -116,7 +116,7 @@ void Sandbox::refreshOptions() {
             for (const auto& [key, item] : catalogue) {
                 // Internal states and retired moulds stay loadable in saved rooms.
                 if (key == "mountain" || key == "alpine.tray" || key == "alpine.empty" || key == "alpine.curl" ||
-                    key == "alpine.crate") {
+                    key == "alpine.crate" || key == "alpine.ramp" || key == "mountain.ramp") {
                     continue;
                 }
                 if (!classic && !mountainRamp(key) && levelHeight(key) == railRise &&
@@ -229,7 +229,10 @@ void Sandbox::refreshOptions() {
                 options.push_back({"Build along crossing", "path", 1 - across});
             } else if (mountainBase(o->key)) {
                 options.push_back({"Add green end stop", "extend"});
-                options.push_back({"Fit mountain ramp", "approach"});
+                options.push_back({alpineLodge(o->key) ? "Fit mountain ramp" : "Fit curved incline", "approach"});
+            } else if (o->key == "alpine.approach" && !linked(o->id, 1) && !continuesDownhill(*o)) {
+                options.push_back({"Extend this track", "extend"});
+                options.push_back({"Climb to classic summit", "approach"});
             } else if (o->key == "mountain") {
                 options.push_back({"Detach summit track", "summit"});
             } else if (o->rail()) {
