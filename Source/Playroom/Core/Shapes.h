@@ -24,7 +24,6 @@ struct Item {
     std::string key, label, category;
     Shapes shapes;
     VehicleRole role = VehicleRole::None;
-    bool onePerLayout = false;
 };
 struct Seed {
     std::string key;

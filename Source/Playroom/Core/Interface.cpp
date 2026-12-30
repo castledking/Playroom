@@ -54,7 +54,7 @@ std::string actionName(const Object& o) {
     if (alpineCurl(o.key)) {
         return o.key == "alpine.end" ? "Open track connector" : "Close with end stop";
     }
-    if (o.key == "alpine.tray") {
+    if (mountainBase(o.key) && carriesCrate(o.key)) {
         return "Take cargo crate";
     }
     if (o.bin()) {
@@ -115,7 +115,8 @@ void Sandbox::refreshOptions() {
             const bool classic = classicHeights();
             for (const auto& [key, item] : catalogue) {
                 // Internal states and retired moulds stay loadable in saved rooms.
-                if (key == "mountain" || key == "alpine.tray" || key == "alpine.empty" || key == "alpine.curl" ||
+                if (key == "mountain" || key == "mountain.tray" || alpineLodge(key) || key == "alpine.approach" ||
+                    key == "alpine.extension" || key == "alpine.empty" || key == "alpine.curl" ||
                     key == "alpine.crate" || key == "alpine.ramp" || key == "mountain.ramp") {
                     continue;
                 }
@@ -229,18 +230,13 @@ void Sandbox::refreshOptions() {
                 options.push_back({"Build along crossing", "path", 1 - across});
             } else if (mountainBase(o->key)) {
                 options.push_back({"Add green end stop", "extend"});
-                options.push_back({alpineLodge(o->key) ? "Fit mountain ramp" : "Fit curved incline", "approach"});
-            } else if (o->key == "alpine.approach" && !linked(o->id, 1) && !continuesDownhill(*o)) {
-                options.push_back({"Extend this track", "extend"});
-                options.push_back({"Climb to classic summit", "approach"});
+                options.push_back({"Fit mountain ramp", "approach"});
             } else if (o->key == "mountain") {
                 options.push_back({"Detach summit track", "summit"});
             } else if (o->rail()) {
                 options.push_back({"Extend this track", "extend"});
             }
-            if (!catalogue.at(o->key).onePerLayout) {
-                options.push_back({"Duplicate", "duplicate"});
-            }
+            options.push_back({"Duplicate", "duplicate"});
             options.push_back({"Return to storage", "store"});
         } else {
             if (!clipboard.empty()) {
@@ -261,8 +257,6 @@ void Sandbox::choose(int index) {
     const Option choice = options[index];
     const bool catalogueChoice = typing();
     if (catalogueChoice) {
-        // Retrieval closes the menu on success. A unique piece already
-        // in the room should leave the player in the same tote.
         retrieve(choice.action, choice.id);
         return;
     }
@@ -503,8 +497,7 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     if (holding()) {
         if (key == "lmb" || key == "enter") {
             const auto held = ghost.object;
-            const bool repeat =
-                shift && !cargoSource && paste.empty() && !held.id && !catalogue.at(held.key).onePerLayout;
+            const bool repeat = shift && !cargoSource && paste.empty() && !held.id;
             const double angle = spin, distance = reach, height = raise;
             const bool snap = magnet, reverse = flipped;
             if (place() && repeat && retrieve(held.key)) {

@@ -43,14 +43,26 @@ inline bool isTower(const std::string& key) {
 inline bool alpineLodge(const std::string& key) {
     return key == "alpine.lodge" || key == "alpine.tray";
 }
+inline bool classicMountain(const std::string& key) {
+    return key == "mountain.base" || key == "mountain.tray";
+}
 inline bool mountainBase(const std::string& key) {
-    return key == "mountain.base" || alpineLodge(key);
+    return classicMountain(key) || alpineLodge(key);
 }
 inline bool cargoTruck(const std::string& key) {
     return key == "alpine.truck" || key == "alpine.empty";
 }
 inline bool carriesCrate(const std::string& key) {
-    return key == "alpine.truck" || key == "alpine.tray";
+    return key == "alpine.truck" || key == "alpine.tray" || key == "mountain.tray";
+}
+inline const char* cargoState(const std::string& key, bool loaded) {
+    if (cargoTruck(key)) {
+        return loaded ? "alpine.truck" : "alpine.empty";
+    }
+    if (alpineLodge(key)) {
+        return loaded ? "alpine.tray" : "alpine.lodge";
+    }
+    return loaded ? "mountain.tray" : "mountain.base";
 }
 inline bool floorStructure(const std::string& key) {
     return isTower(key) || alpineCurl(key) || key == "alpine.hill" || mountainBase(key);
@@ -81,18 +93,6 @@ inline bool builtInVehicle(const std::string& key) {
     return key == "engine" || key == "car" || key == "express" || key == "coach" || key == "silver.engine" ||
            key == "silver.coach" || cargoTruck(key);
 }
-inline std::string stockKey(const std::string& key) {
-    if (isTower(key)) {
-        return "tower";
-    }
-    if (alpineLodge(key)) {
-        return "alpine.lodge";
-    }
-    if (alpineCurl(key)) {
-        return "alpine.end";
-    }
-    return railFamily(key);
-}
 inline bool grayTrack(const std::string& key) {
     return key == "city" || (key.starts_with("gray.") && railProfile(key) != key);
 }
@@ -106,10 +106,13 @@ inline constexpr double mountainRise = 3 * railRise;
 inline double summitHeight(const std::string& key) {
     return alpineLodge(key) ? metric::summit : mountainRise;
 }
-// The gentle approach starts on the tunnel arch. Its optional continuation
-// starts at lodge height and gains the remaining height of the classic summit.
+// The single ramp and the original two-piece climb both start on the arch.
+// Keep the old upper section at its saved height for existing layouts.
 inline double mountainFoot(const std::string& key) {
-    return key == "alpine.approach" ? metric::rise : key == "alpine.extension" ? metric::summit : 0.;
+    if (key == "alpine.summit" || key == "alpine.approach") {
+        return metric::rise;
+    }
+    return key == "alpine.extension" ? metric::summit : 0.;
 }
 inline bool mountainRamp(const std::string& key) {
     return mountainFoot(key) > 0 || key == "alpine.ramp" || key == "mountain.ramp" ||

@@ -129,8 +129,9 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         {"alpine.hill", "Mountain tunnel hill  /  Arch"},
         {"alpine.end", "Mountain curl  /  Switchable ramp"},
         {"alpine.curl", "Mountain curl  /  Open connector"},
-        {"alpine.approach", "Mountain ramp  /  Hill arch to lodge"},
-        {"alpine.extension", "Summit extension  /  Lodge height to classic mountain"},
+        {"alpine.summit", "Mountain ramp  /  Hill arch to summit"},
+        {"alpine.approach", "Legacy lower ramp  /  Hill arch to lodge"},
+        {"alpine.extension", "Legacy upper ramp  /  Lodge to summit"},
         {"alpine.ramp", "Legacy direct ramp  /  20.4 cm climb"},
         {"mountain.ramp", "Legacy direct ramp  /  36 cm climb"},
         {"mountain.stop", "Mountain end stop  /  Green"}};
@@ -139,7 +140,6 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
                                floorStructure(key) || key == "mountain" || key == "mountain.stop" ||
                                cityLandmark(key);
         const auto family = railFamily(key);
-        const bool onePerLayout = floorStructure(key) || key == "mountain" || family == "incline.mountain";
         const auto profile = railProfile(key);
         std::string label = labels.count(profile) ? labels.at(profile)
                            : (room.railLabels.count(key) ? room.railLabels.at(key) : key);
@@ -151,8 +151,7 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         } else if (family != key) {
             label = "Legacy R38  /  " + (family == "curve" ? std::string("Curve  /  45 degrees") : label);
         }
-        add({key, label,
-             structure ? "structures" : "track", trackShapes(key, 0), VehicleRole::None, onePerLayout});
+        add({key, label, structure ? "structures" : "track", trackShapes(key, 0)});
         if (isBridge(key)) {
             auto& models = bridgeModels[key];
             for (unsigned mask = 0; mask < models.size(); ++mask) {
@@ -171,12 +170,15 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         }
     }
     // Scenery has no rail paths. A rail resting on the shelf remains its own editable object.
-    add({"mountain.base", "Mountain base  /  Classic chalet", "structures", mountainShapes(), VehicleRole::None,
-         true});
+    auto mountain = mountainShapes();
+    add({"mountain.base", "Mountain base  /  Classic chalet", "structures", mountain});
+    add({"mountain.tray", "Mountain base  /  Cargo ready", "structures",
+         withCargo(std::move(mountain), {20.5, -8.5, 1.})});
+    // Existing rooms can still contain the retired lower lodge and its cargo.
     auto lodge = scaleHeight(alpineLodgeShapes(), metric::verticalScale);
-    add({"alpine.lodge", "Mountain lodge  /  Cargo chute", "structures", lodge, VehicleRole::None, true});
+    add({"alpine.lodge", "Mountain lodge  /  Cargo chute", "structures", lodge});
     add({"alpine.tray", "Mountain lodge  /  Cargo ready", "structures",
-         withCargo(std::move(lodge), {20.5, -8.5, metric::verticalScale}), VehicleRole::None, true});
+         withCargo(std::move(lodge), {20.5, -8.5, metric::verticalScale})});
     add({"support", "Elevated support", "structures", supportShapes()});
     add({"strut", "Strut  /  Two legs, 12 cm", "structures", strutShapes()});
     add({"metric.plinth", "Mountain platform  /  5.4 cm strut base", "structures", mountainPlatform()});
@@ -202,42 +204,12 @@ Object* Sandbox::active(Id id) {
     return state.get(id) ? &state.objects.at(id) : nullptr;
 }
 
-// Inventory is derived from the layout so undo, redo and load need no stock counter.
-const Object* Sandbox::limitedPiece(const std::string& key) const {
-    if (!catalogue.at(key).onePerLayout) {
-        return nullptr;
-    }
-    const Object* stored = nullptr;
-    for (const auto& [id, item] : state.objects) {
-        if (stockKey(item.key) == stockKey(key)) {
-            if (!item.stored) {
-                return &item;
-            }
-            stored = &item;
-        }
-    }
-    return stored;
-}
-
-bool Sandbox::resolveStock(const std::string& key, Id& id) {
-    if (const Object* piece = limitedPiece(key)) {
-        if (!piece->stored && !state.get(id)) {
-            notice(catalogue.at(key).label + "  is already in the room");
-            return false;
-        }
-        if (!id) {
-            id = piece->id;
-        }
-    }
-    return true;
-}
-
 // Preserve the shortcuts of a classic railway, including old ledge layouts.
 bool Sandbox::classicHeights() const {
     for (const auto& [id, o] : state.objects) {
         if (!o.stored && levelHeight(o.key) == railRise &&
             (o.strut() || isBridge(o.key) || isIncline(o.key) || tunnelHill(o.key) || isTower(o.key) ||
-             grandStation(o.key) || o.key == "mountain" || o.key == "mountain.base" ||
+             grandStation(o.key) || o.key == "mountain" || classicMountain(o.key) ||
              (o.rail() && o.pose.pos.z > .001 && std::abs(std::remainder(o.pose.pos.z, railRise)) < .001))) {
             return true;
         }
@@ -247,7 +219,7 @@ bool Sandbox::classicHeights() const {
 
 const Shapes& Sandbox::shapes(const Object& o) const {
     if (cargoSource && o.id == cargoSource && carriesCrate(o.key)) {
-        return catalogue.at(cargoTruck(o.key) ? "alpine.empty" : "alpine.lodge").shapes;
+        return catalogue.at(cargoState(o.key, false)).shapes;
     }
     if (o.pose.pos.z >= (isBridge(o.key) ? levelHeight(o.key) : metric::rise) - .001) {
         if (isBridge(o.key)) {
@@ -613,7 +585,7 @@ bool Sandbox::operate(Id id) {
         menu(Panel::Catalogue, o->key == "bin.misc" ? "" : o->key.substr(4));
         return true;
     }
-    if (o->key == "alpine.tray") {
+    if (mountainBase(o->key) && carriesCrate(o->key)) {
         return takeCargo(id);
     }
     if (alpineCurl(o->key)) {

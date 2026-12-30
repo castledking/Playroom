@@ -225,8 +225,7 @@ class Sandbox {
     std::vector<Option> options;
     bool holding() const { return !ghost.object.key.empty(); }
     Object* active(Id id);
-    const Object* limitedPiece(const std::string& key) const;
-    bool resolveStock(const std::string& key, Id& id);
+    bool hasSummit(Vec3 crest) const;
     const Shapes& shapes(const Object& object) const;
     Part part(const Object& object) const;
     void checkpoint();

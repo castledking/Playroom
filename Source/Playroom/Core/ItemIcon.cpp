@@ -36,7 +36,7 @@ View viewFor(const std::string& key) {
     if (alpineCurl(key)) {
         return {-137, 45};
     }
-    if (isTower(key) || key == "mountain" || key == "mountain.base") {
+    if (isTower(key) || key == "mountain" || classicMountain(key)) {
         return {125, 14};
     }
     if (key == "station" || key == "chair" || key == "phone") {

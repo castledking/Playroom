@@ -229,26 +229,40 @@ void rejectedEditsAreAtomic() {
     aim(s, {250, 345, 0});
     s.press("e");
     REQUIRE(s.preview().object.key.empty() && s.save() == occupied);
+}
 
-    s.press("escape");
+void copyAndMoveTower() {
+    Line line;
+    auto& s = line.s;
     aim(s, {260, 310, 0});
     REQUIRE(s.retrieve("tower") && s.place());
     const Id tower = s.layout().next - 1;
-    const auto limited = s.save();
-    s.press("escape");
-    line.click(line.first);
-    aim(s, s.layout().get(tower)->pose.world({towerHalfSpan, 0, railRise + 18}));
-    REQUIRE(s.focus().id == tower);
-    s.press("lmb", true);
-    REQUIRE(s.selection() == std::set<Id>{line.first, tower});
+    const auto before = s.save();
+    const Id next = s.layout().next;
+    const Vec3 offset = s.layout().get(tower)->pose.pos - s.layout().get(line.first)->pose.pos;
+    const auto selectGroup = [&] {
+        s.press("escape");
+        line.click(line.first);
+        aim(s, s.layout().get(tower)->pose.world({towerHalfSpan, 0, railRise + 18}));
+        REQUIRE(s.focus().id == tower);
+        s.press("lmb", true);
+        REQUIRE(s.selection() == std::set<Id>{line.first, tower});
+    };
+
+    selectGroup();
     s.press("c", true);
     aim(s, {325, 345, 0});
     s.press("v", true);
-    REQUIRE(!s.place() && s.save() == limited);
+    REQUIRE(s.place());
+    REQUIRE(s.layout().next == next + 2 && s.layout().get(tower) && s.layout().get(line.first));
+    REQUIRE(s.layout().get(next)->key == s.layout().get(line.first)->key);
+    REQUIRE(s.layout().get(next + 1)->key == "tower");
+    REQUIRE((s.layout().get(next + 1)->pose.pos - s.layout().get(next)->pose.pos - offset).length() < .001);
+    s.undo();
+    REQUIRE(s.save() == before);
 
-    // Moving the same two pieces is legal, including the one-per-layout tower.
-    const Id next = s.layout().next;
-    const Vec3 offset = s.layout().get(tower)->pose.pos - s.layout().get(line.first)->pose.pos;
+    selectGroup();
+    aim(s, {325, 345, 0});
     s.press("rmb");
     s.press("4"); // Move selection
     REQUIRE(s.place());
@@ -256,7 +270,7 @@ void rejectedEditsAreAtomic() {
     REQUIRE((s.layout().get(tower)->pose.pos - s.layout().get(line.first)->pose.pos - offset).length() < .001);
     REQUIRE((s.layout().get(line.first)->pose.pos - Vec3{325, 345, metric::rise}).length() < .001);
     s.undo();
-    REQUIRE(s.save() == limited);
+    REQUIRE(s.save() == before);
 }
 
 void trainGroup(bool move) {
@@ -516,6 +530,7 @@ int main() {
     snapApproachWithSupports();
     blockedMove();
     rejectedEditsAreAtomic();
+    copyAndMoveTower();
     trainGroup(false);
     trainGroup(true);
     moveTrain(false);

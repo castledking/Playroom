@@ -6,6 +6,7 @@ constexpr double summit = railRise * 3;
 constexpr unsigned spruce = 0x145849, moss = 0x20735b, shade = 0x114737;
 constexpr unsigned shale = 0x788d8a, frost = 0xb2c6c5, snow = 0xf4faf0;
 constexpr unsigned timber = 0x774126, plaster = 0xffe4a6, tile = 0xcc632b, pane = 0x277089;
+constexpr unsigned amber = 0xffbb20, yellow = 0xffd329, scarlet = 0xd93724, soot = 0x27313b;
 
 struct Model {
     Shapes parts;
@@ -43,19 +44,22 @@ void fir(Model& m, Vec3 foot, double height, bool alpine) {
 
 void hillside(Model& m) {
     // Broad courses under the terminal recede into narrower fractured ridges.
-    m.drum({20, 5, 7}, {27, 29, 14}, shade, true);
+    // Cut the foot of the cliff back behind the cargo tray and its dark recess.
+    m.drum({20, 8, 4.75}, {27, 23, 9.5}, shade, true);
+    m.drum({20, 5, 11.75}, {27, 29, 4.5}, shade, true);
     m.drum({21, 6, 18}, {25, 27, 18}, spruce, true);
     m.drum({22, 6, 29}, {23, 24, 13}, spruce, true);
-    auto ridge = [&](double x, double y, double h, double yaw, unsigned color) {
-        m.box({x, y, h * .45}, {6.2, 6, h * .9}, color, true, yaw);
-        m.box({x, y, h * .52}, {4.3, 6.3, h * .84}, moss, false, yaw + 12, -7);
-        m.rock({x, y, h * .87}, {7, 6.8, h * .26}, color);
+    auto ridge = [&](double x, double y, double top, double yaw, unsigned color, double foot = 0.) {
+        const double h = top - foot;
+        m.box({x, y, foot + h * .45}, {6.2, 6, h * .9}, color, true, yaw);
+        m.box({x, y, foot + h * .52}, {4.3, 6.3, h * .84}, moss, false, yaw + 12, -7);
+        m.rock({x, y, foot + h * .87}, {7, 6.8, h * .26}, color);
     };
     ridge(7.4, -1, 20, 17, moss);
     ridge(10.5, -5, 15, -14, spruce);
-    ridge(15.5, -5.7, 27, 25, shade);
-    ridge(20, -4.7, 34, -20, spruce);
-    ridge(25, -5.5, 24, 33, moss);
+    ridge(13.2, -5.7, 27, 25, shade);
+    ridge(20.5, -4.7, 34, -20, spruce, 9.5);
+    ridge(28, -5.5, 24, 33, moss);
     ridge(30, -3, 31, 12, spruce);
     ridge(30.8, 4, 27, -12, shade);
     ridge(30.5, 11.5, 32, 17, spruce);
@@ -89,7 +93,16 @@ void lodge(Model& m) {
     constexpr double x = 24, y = 12.5;
     constexpr double sill = summit + .3, eave = sill + 12, peak = eave + 6.3;
     m.box({x, y, sill - .65}, {17.5, 15.6, 1.3}, shale, true);
-    m.box({x, y, sill + 6}, {12, 10.6, 12}, plaster, true);
+    // Leave a full crate-width loading bay on the track-facing side.
+    constexpr double hatch = x - 2.4;
+    m.box({x, y, sill + 9}, {12, 10.6, 6}, plaster, true);
+    m.box({x, y + 2.5, sill + 3}, {12, 5.6, 6}, plaster, true);
+    m.box({x - 5.7, y - 2.8, sill + 3}, {.6, 5, 6}, plaster, true);
+    m.box({x + 3.3, y - 2.8, sill + 3}, {5.4, 5, 6}, plaster, true);
+    m.box({hatch, y - .36, sill + 3.3}, {6, .16, 5.4}, soot);
+    m.box({hatch, y - 2.8, sill + .92}, {6, 5.2, .18}, soot);
+    m.box({hatch, y - 5.58, sill + .8}, {6.4, .6, .52}, amber);
+    m.box({hatch + 3.2, y - 5.4, sill + 3}, {.5, .48, 6}, timber);
     m.box({x, y, eave}, {8.4, 10.5, 8.4}, plaster, true, 0, 45);
     for (double z : {sill + .5, sill + 6, eave}) {
         m.box({x, y, z}, {12.6, 11, .73}, timber);
@@ -97,12 +110,13 @@ void lodge(Model& m) {
     for (double side : {-1., 1.}) {
         const double face = y + side * 5.4;
         for (double dx : {-5.8, 0., 5.8}) {
-            m.box({x + dx, face, sill + 6}, {.5, .48, 12}, timber);
+            const double height = side < 0 && dx == 0 ? 6 : 12;
+            m.box({x + dx, face, eave - height / 2}, {.5, .48, height}, timber);
         }
         // Two storeys of painted sash windows and an inset timber door facing the rails.
         for (double z : {sill + 3.2, sill + 9}) {
             for (double dx : {-2.85, 2.85}) {
-                if (side < 0 && dx < 0 && z < sill + 6) {
+                if (side < 0 && z < sill + 6) {
                     continue;
                 }
                 m.box({x + dx, face, z}, {3.95, .4, 3.5}, timber);
@@ -124,16 +138,15 @@ void lodge(Model& m) {
             m.beam(ridge + Vec3{0, dy, 0}, verge + Vec3{0, dy, 0}, .28, .85, timber);
         }
     }
-    m.box({x - 2.85, y - 5.45, sill + 2.49}, {3.35, .5, 4.98}, timber);
-    m.box({x - 2.85, y - 5.75, sill + 3.55}, {2.4, .17, 1.9}, pane);
-    m.rock({x - 1.8, y - 5.81, sill + 1.95}, {.52, .52, .52}, 0xffbd42);
+    m.box({x + 3.3, y - 5.45, sill + 2.49}, {3.35, .5, 4.98}, timber);
+    m.box({x + 3.3, y - 5.75, sill + 3.55}, {2.4, .17, 1.9}, pane);
+    m.rock({x + 4.35, y - 5.81, sill + 1.95}, {.52, .52, .52}, 0xffbd42);
     m.box({x, y, peak}, {1, 13.1, .9}, tile);
     m.box({x + 3.5, y + 2.5, peak - 1.84}, {1.95, 2.1, 5.4}, 0xb7442c);
     m.box({x + 3.5, y + 2.5, peak + .85}, {2.42, 2.57, .65}, 0x8d3224);
 }
 
 constexpr double alpineTop = 2 * railRise;
-constexpr unsigned amber = 0xffbb20, yellow = 0xffd329, scarlet = 0xd93724, soot = 0x27313b;
 
 void cliff(Model& m, double x, double y, double height, double width, double yaw, unsigned tint) {
     // Each moulded rock rib steps back from its broad foot in two facets.
@@ -211,6 +224,7 @@ Shapes mountainShapes() {
     using namespace mountainart;
     Model m;
     hillside(m);
+    cargoChute(m);
     // Set both shelves back 4 mm to clear the last sloping sleeper at the crest.
     m.box({16.2, 0, summit - .88}, {31.6, 9.2, 1.76}, shade, true);
     m.beam({3, 0, summit - 2.5}, {15, 0, summit - 11}, 7.8, 2.4, spruce, true);

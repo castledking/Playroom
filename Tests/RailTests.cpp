@@ -476,6 +476,15 @@ void climbingTurns() {
 void mountainTerminal() {
     // Bare summit props leave the deck free for a stop or a through line.
     EXPECT(!rails().count("mountain.base") && !rails().count("alpine.lodge"));
+    const auto& ramp = rails().at("alpine.summit").paths.front();
+    EXPECT(close(mountainFoot("alpine.summit"), metric::rise));
+    EXPECT(near(ramp.sample(0).tangent, {1, 0, 0}));
+    EXPECT(near(ramp.sample(ramp.length).pos, {45.72, 0, 25.8}));
+    EXPECT(near(ramp.sample(ramp.length).tangent, {1, 0, 0}));
+    for (int i = 0; i <= 100; ++i) {
+        const auto t = ramp.sample(ramp.length * i / 100.).tangent;
+        EXPECT(t.x > 0 && t.z >= -1e-6 && t.z / t.x < .71);
+    }
     const auto& direct = rails().at("mountain.ramp").paths.front();
     EXPECT(near(direct.sample(direct.length).pos, {45.72, 0, mountainRise}));
     EXPECT(rails().at("mountain.stop").ports.at(0).type == "standard");

@@ -251,10 +251,6 @@ bool Sandbox::copySelection() {
     const bool train = vehiclesOnly(state, ids);
     for (Id id : ids) {
         const auto& o = state.objects.at(id);
-        if (catalogue.at(o.key).onePerLayout) {
-            notice("One per layout   /   Deselect " + describe(catalogue.at(o.key)).name);
-            return false;
-        }
         if (o.vehicle() && !train && !ids.contains(o.at.id)) {
             notice("Select the track under each train too");
             return false;

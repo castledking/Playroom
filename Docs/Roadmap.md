@@ -65,8 +65,8 @@ The results below come from earlier Linux Development builds with Unreal Engine 
 | Vertical construction | Portable tests covered the 10 cm turnout gap, independent tower placement on straight and curved track and across joints, blocked upper crossing, both tunnel hills, curved climbs, strut stacking, suspension bridge anchors, raised railings and the dedicated summit joint |
 | Elevated placement | Connected all four tower exits without supports on straight and rotated towers. Tested a perpendicular lower track before and after adding trestles, ran a locomotive through and checked that storing a support leaves the rail links intact. Verified bridge placement at one, two and three levels and old saves with loose supports. |
 | Bridge playtest | Unreal Enhanced Input placed a straight on the second storey, seated a red suspension bridge on a trestle and fitted another under the far end. In a separate Linux profile, removed one trestle under a [two-level bridge](Screenshots/StackedBridge.png), [snapped it back](Screenshots/BridgeFootSnap.png) and drove a locomotive underneath. In a fresh profile, placed a trestle, pressed 9 then F and verified the red deck stayed 24 cm above the floor after reloading. |
-| Limited pieces | Checked one per layout for the tower, Mountain and Mountain incline through retrieval, duplication, automatic extension, storage, undo, redo and save/load |
-| Packaged floor arch | Placed a tower over a straight, stored it, checked stock and placed the empty arch beside the intact line. Loaded a copy of the v1 Highlands example, saved to a new slot and restarted the package. Both trains continued moving and a second tower was refused |
+| Multiple copies | Checked repeated placement of towers, mountains and inclines using the catalogue, quick keys, duplication and automatic extension. Verified storage, undo, redo, save/load and snapping to the second mountain. |
+| Packaged floor arch | Placed a tower over a straight, stored it and placed the empty arch beside the intact line. Loaded a copy of the v1 Highlands example, saved to a new slot and restarted the package. Both trains continued moving. |
 | Linux Vulkan | In an isolated 1440 × 810 display, walked to the door, opened it, crouched inside, searched the green tote and took a curve. Built the 12-piece station and bridge loop, started the motor and used the follow camera |
 | Packaged restart | F5 saved slot 9 in a test profile. After exiting, rebuilding and launching a new process, F9 restored the open cupboard and running railway. The optional example also loaded in a fresh profile |
 | Packaged editing | Left-click placed a curve and locomotive in the normal launch. Checked reverse, the cab view, red and mint previews, the futon context menu, storage library, deleting the bridge, stopping at the gap and undo |
@@ -91,7 +91,7 @@ The results below come from earlier Linux Development builds with Unreal Engine 
 ### Limits to address before expanding
 
 - The blockout uses simple primitives, shape-based collision and deterministic movement. Precision placement permits suspended objects. Door motion checks the player. Loose objects do not react dynamically to impacts or to a swinging door.
-- Search accepts letters and spaces. Numbers choose visible cards. Most toys remain unlimited. The tower, Mountain and Mountain incline display their availability in the catalogue and structure tote. Bin lids have no animation.
+- Search accepts letters and spaces. Numbers choose visible cards. All toys support multiple copies. Bin lids have no animation.
 - Further vehicle work includes wheel rotation, finer collision envelopes for parallel tracks and stations, curve-aware couplers and switch feedback. Tune these against physical toy dimensions.
 - Persistence is local and manual. Add migrations before incompatible format changes. Profile snapshot memory before increasing the layout budget.
 

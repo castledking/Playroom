@@ -662,20 +662,21 @@ bool Sandbox::takeCargo(Id id) {
     }
     cargoSource = id;
     project();
-    notice("Place the crate on a truck, at the lodge or on the floor");
+    notice("Place the crate on a truck, at the mountain or on the floor");
     return true;
 }
 
 bool Sandbox::aimCargo(const Hit& hit) {
     const auto* destination = state.get(hit.id);
     if (!destination || hit.distance > (fly ? 1000 : 310) ||
-        (!cargoTruck(destination->key) && !alpineLodge(destination->key))) {
+        (!cargoTruck(destination->key) && !mountainBase(destination->key))) {
         return false;
     }
     const bool truck = cargoTruck(destination->key);
     const Part model = part(*destination);
-    const Vec3 seat =
-        truck ? Vec3{-3.5, 0, 4 * metric::vehicleScale} : Vec3{20.5, 8.5, 26 * metric::verticalScale};
+    const Vec3 seat = truck                           ? Vec3{-3.5, 0, 4 * metric::vehicleScale}
+                      : alpineLodge(destination->key) ? Vec3{20.5, 8.5, 26 * metric::verticalScale}
+                                                      : Vec3{21.6, 9.7, mountainRise + 1.31};
     Proposal p;
     p.object = ghost.object;
     p.pitch = model.pitch;
@@ -702,13 +703,13 @@ bool Sandbox::deliverCargo(const Object& crate) {
         checkpoint();
         if (cargoSource) {
             auto& source = state.objects.at(cargoSource);
-            source.key = cargoTruck(source.key) ? "alpine.empty" : "alpine.lodge";
+            source.key = cargoState(source.key, false);
         } else if (crate.id) {
             const auto old = state.objects.at(crate.id);
             state.objects.erase(crate.id);
             settleAbove(old);
         }
-        target->key = cargoTruck(target->key) ? "alpine.truck" : "alpine.tray";
+        target->key = cargoState(target->key, true);
     }
     selected = target->id;
     const bool truck = cargoTruck(target->key);
@@ -782,7 +783,7 @@ void Sandbox::project() {
         }
         // The arch itself is a much easier target than the narrow seam.
         // Its other end faces the curl, which can still be fitted later.
-        if (!raise && !flipped && !socket && o.key == "alpine.approach") {
+        if (!raise && !flipped && !socket && foot == metric::rise) {
             const auto hit = trace(view.pos, dir, o.id, false, true);
             const auto* hill = state.get(hit.id);
             if (hill && hit.distance <= limit && hill->key == "alpine.hill" && !linked(hill->id, 1)) {
@@ -917,22 +918,17 @@ void Sandbox::project() {
 }
 
 bool Sandbox::retrieve(const std::string& key, Id moving) {
-    if (!catalogue.count(key) || !resolveStock(key, moving)) {
+    if (!catalogue.count(key)) {
         return false;
     }
     Object o{0, key};
     o.role = catalogue.at(key).role;
     if (moving) {
         auto it = state.objects.find(moving);
-        if (it == state.objects.end() || stockKey(it->second.key) != stockKey(key)) {
+        if (it == state.objects.end() || it->second.key != key) {
             return false;
         }
         o = it->second;
-        // The old and current mountain ramps share one inventory slot.
-        // A stored ramp may be reissued in either radius on request.
-        if (o.stored && catalogue.at(key).onePerLayout && !alpineLodge(key) && !alpineCurl(key)) {
-            o.key = key;
-        }
         if (!o.stored && o.rail() && occupied(moving)) {
             notice("Move the train off this track first");
             return false;
@@ -965,18 +961,8 @@ bool Sandbox::releaseSummit(Id id) {
     if (!old || old->key != "mountain" || holding() || state.next > 8192) {
         return false;
     }
-    if (const auto* existing = limitedPiece("mountain.base"); existing && !existing->stored) {
-        notice("Store the other classic base first");
-        return false;
-    }
-    Object support{0, "mountain.base", old->pose};
-    if (!resolveStock(support.key, support.id)) {
-        return false;
-    }
     checkpoint();
-    if (!support.id) {
-        support.id = state.next++;
-    }
+    Object support{state.next++, "mountain.base", old->pose};
     state.objects[support.id] = support;
     old->key = "mountain.stop";
     old->pose = summitPose(support);
@@ -1098,17 +1084,6 @@ bool Sandbox::commit(Proposal placement) {
         notice(placement.reason);
         return false;
     }
-    // F can place a matching part directly, without opening the catalogue.
-    if (!resolveStock(placement.object.key, placement.object.id)) {
-        return false;
-    }
-    // F can also bring a stored kit part back. Keep its cargo or tip setting.
-    if (placement.object.id && (alpineLodge(placement.object.key) || alpineCurl(placement.object.key))) {
-        const auto& stored = state.objects.at(placement.object.id);
-        if (stored.stored) {
-            placement.object.key = stored.key;
-        }
-    }
     if (placement.object.key == "alpine.crate" && cargoDestination) {
         return deliverCargo(placement.object);
     }
@@ -1124,7 +1099,7 @@ bool Sandbox::commit(Proposal placement) {
     }
     if (cargoSource) {
         auto& origin = state.objects.at(cargoSource);
-        origin.key = cargoTruck(origin.key) ? "alpine.empty" : "alpine.lodge";
+        origin.key = cargoState(origin.key, false);
     }
     auto& o = placement.object;
     std::optional<Object> old;
@@ -1173,9 +1148,7 @@ bool Sandbox::commit(Proposal placement) {
     } else if (mountainBase(o.key)) {
         notice("F  add green end stop     /     Hold a track and press F to continue");
     } else if (continuesDownhill(o)) {
-        notice(o.key == "alpine.approach" ? "F  add the tunnel hill" : "F  add the mountain ramp");
-    } else if (o.key == "alpine.approach" && !linked(o.id, 1)) {
-        notice("F  add lodge     /     Shift+F  climb to classic summit");
+        notice(o.key == "alpine.extension" ? "F  add the mountain ramp" : "F  add the tunnel hill");
     } else if (mountainRamp(o.key) && !linked(o.id, 1)) {
         notice("F  add the Mountain at the summit");
     } else if (o.key == "mountain") {
@@ -1216,6 +1189,13 @@ void Sandbox::selectPath(const Object& track, int index) {
     notice(label + "     /     F  extend     RMB  choose track");
 }
 
+bool Sandbox::hasSummit(Vec3 crest) const {
+    return std::any_of(state.objects.begin(), state.objects.end(), [&](const auto& pair) {
+        const auto& o = pair.second;
+        return !o.stored && mountainBase(o.key) && (summitPose(o).pos - crest).length() < .001;
+    });
+}
+
 // The mountain is scenery, so an approach fitted to a bare summit has
 // two open sockets. Continue from the foot just as with a fitted end stop.
 bool Sandbox::continuesDownhill(const Object& ramp) const {
@@ -1225,9 +1205,7 @@ bool Sandbox::continuesDownhill(const Object& ramp) const {
     if (linked(ramp.id, 1)) {
         return true;
     }
-    const auto* summit = limitedPiece(ramp.key == "alpine.approach" ? "alpine.lodge" : "mountain.base");
-    const auto crest = ramp.pose.world(rails().at(ramp.key).ports[1].pos);
-    return summit && !summit->stored && (summitPose(*summit).pos - crest).length() < .001;
+    return hasSummit(ramp.pose.world(rails().at(ramp.key).ports[1].pos));
 }
 
 bool Sandbox::extend(bool flip) {
@@ -1258,7 +1236,7 @@ bool Sandbox::extend(bool flip) {
             return false;
         }
         const auto summit = summitPose(*base);
-        const auto ramp = alpineLodge(base->key) ? "alpine.approach" : "incline.mountain";
+        const auto ramp = alpineLodge(base->key) ? "alpine.approach" : "alpine.summit";
         Object top{0, holding() ? ghost.object.key : (flip ? ramp : "mountain.stop")};
         const auto& def = rails().at(top.key);
         const auto& path = def.paths.front();
@@ -1296,15 +1274,11 @@ bool Sandbox::extend(bool flip) {
     const bool low = std::abs(joint.pos.z - metric::summit) < .001;
     // First F fits scenery beneath a crest. Selecting the crest again or
     // holding a rail lets the player continue above that same scenery.
-    const bool extendClimb = !holding() && flip && base->key == "alpine.approach" && exit == path.to && low;
-    const bool offerBase =
-        !holding() && !extendClimb && exit == path.to && mountainRamp(base->key) && (classic || low);
+    const bool crest = !holding() && exit == path.to && mountainRamp(base->key);
     std::string key = selectablePaths(base->key) ? (grayTrack(base->key) ? "gray.short" : "short") : base->key;
-    if (offerBase || (holding() && mountainBase(ghost.object.key))) {
-        const auto name = holding() ? ghost.object.key : (classic ? "mountain.base" : "alpine.lodge");
-        const auto* existing = limitedPiece(name);
-        if (!existing || existing->stored || holding() ||
-            (summitPose(*existing).pos - joint.pos).length() > .001) {
+    if ((crest && classic) || (holding() && mountainBase(ghost.object.key))) {
+        const auto name = holding() ? ghost.object.key : "mountain.base";
+        if (holding() || !hasSummit(joint.pos)) {
             if (std::abs(summitHeight(name) - joint.pos.z) > .001) {
                 notice("Match the summit height first");
                 return false;
@@ -1313,20 +1287,21 @@ bool Sandbox::extend(bool flip) {
             return commit(propose(scenery, true));
         }
         key = "mountain.stop";
+    } else if (crest && low) {
+        // Older saved lower ramps can still reach the tall summit.
+        key = hasSummit(joint.pos) ? "mountain.stop" : "alpine.extension";
+        flip = false;
     }
     bool descend = false;
     if (alpineCurl(base->key)) {
         key = exit == 1 ? "alpine.hill" : "metric.standard";
     } else if (base->key == "alpine.hill") {
-        key = exit == 1 ? "alpine.approach" : "alpine.end";
+        key = exit == 1 ? "alpine.summit" : "alpine.end";
         descend = exit == 0;
-    } else if (extendClimb) {
-        key = "alpine.extension";
-        flip = false;
     } else if (base->key == "alpine.extension" && exit == 0) {
         key = "alpine.approach";
         descend = true;
-    } else if (base->key == "alpine.approach" && exit == 0) {
+    } else if (mountainFoot(base->key) == metric::rise && exit == 0) {
         key = "alpine.hill";
         descend = true;
     } else if (base->key == "mountain") {

@@ -28,9 +28,9 @@ bool permits(const Path& path, int direction) {
 Path line(int from, int to, Vec3 a, Vec3 b) {
     return {from, to, a, a + (b - a) * (1. / 3), a + (b - a) * (2. / 3), b};
 }
-RailDef straight(const std::string& key, double run, double rise = 0) {
+RailDef straight(const std::string& key, double run, double rise = 0, double easing = 1. / 3) {
     const Vec3 end{run, 0, rise};
-    return {key, {{{}, 180}, {end, 0}}, {{0, 1, {}, {run / 3, 0, 0}, {2 * run / 3, 0, rise}, end}}};
+    return {key, {{{}, 180}, {end, 0}}, {{0, 1, {}, {run * easing, 0, 0}, {run * (1 - easing), 0, rise}, end}}};
 }
 // Derive sockets from the same curve the train and the mesh follow.
 void appendBend(RailDef& result, double sweep, double rise, double lead, double radius) {
@@ -353,10 +353,11 @@ std::map<std::string, RailDef>& registry() {
         const Vec3 lip{halfRun, -metric::jumboRadius, metric::rise}, crown{halfRun, halfRun, metric::rise};
         add({"alpine.hill", {{lip, -90}, {crown, 90}}, {line(0, 1, lip, crown)}});
         // The mountain is scenery. Any standard rail can use its summit shelf.
-        // Both sections are gentler than the regular incline, with flat joints.
+        // Shorter tangent handles flatten the peak grade without kinks at either joint.
+        add(straight("alpine.summit", metric::rampRun, mountainRise - metric::rise, .2));
+        // Keep the two old sections and direct climbs intact for saved trains.
         add(straight("alpine.approach", metric::rampRun, metric::rise));
         add(straight("alpine.extension", metric::extensionRun, mountainRise - metric::summit));
-        // Preserve the old floor-to-summit runs and all saved vehicle cursors.
         add(straight("alpine.ramp", metric::rampRun, metric::summit));
         add(straight("mountain.ramp", metric::rampRun, mountainRise));
         add({"mountain.stop", {{{}, 180}}, {line(0, -1, {}, {24, 0, 0})}, -1, 8});

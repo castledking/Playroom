@@ -27,7 +27,7 @@ void lookAt(Sandbox& s, Vec3 target) {
     s.look(deg(std::atan2(d.y, d.x)) - eye.yaw, deg(std::atan2(d.z, std::hypot(d.x, d.y))) - eye.pitch);
 }
 
-// Count stored objects too. Returning a unique toy should never allocate another ID.
+// Each placed or stored copy owns its own persistent ID.
 int copies(const Sandbox& s, const std::string& key) {
     int count = 0;
     for (const auto& [id, item] : s.layout().objects) {
@@ -38,136 +38,115 @@ int copies(const Sandbox& s, const std::string& key) {
     return count;
 }
 
-void limitedPiece(const std::string& key, const std::string& query) {
+void duplicatePiece(const std::string& key) {
     Sandbox s(room());
     lookAt(s, {240, 250, 0});
-    REQUIRE(s.retrieve(key));
-    s.press("escape");
-    if (key == "metric.tower") {
-        s.press("7");
-    } else {
-        REQUIRE(s.retrieve(key));
-    }
-    REQUIRE(s.preview().object.key == key && s.place());
-    const Id id = s.layout().objects.rbegin()->first;
-    const auto placed = s.save();
+    REQUIRE(s.retrieve(key) && s.place());
+    const Id first = s.layout().next - 1;
+    const auto before = s.save();
+
     lookAt(s, {325, 410, 0});
     REQUIRE(!s.focus().id); // Ctrl+D targets the selected piece on clear floor.
     s.press("d", true);
-    REQUIRE(s.preview().object.key.empty());
-    if (key == "metric.tower") {
-        s.press("7");
-        REQUIRE(s.preview().object.key.empty());
-    }
-    REQUIRE(!s.retrieve(key) && s.save() == placed);
-
-    REQUIRE(s.retrieve(key, id) && s.place());
-    REQUIRE(s.layout().get(id) && copies(s, key) == 1);
-    const auto moved = s.save();
-    REQUIRE(moved != placed);
+    REQUIRE(s.preview().object.key == key && !s.preview().object.id && s.place());
+    const Id second = s.layout().next - 1;
+    REQUIRE(first != second && copies(s, key) == 2);
     s.undo();
-    REQUIRE(s.save() == placed);
+    REQUIRE(s.save() == before);
     s.undo(true);
-    REQUIRE(s.save() == moved);
-    REQUIRE(s.store(id));
+    REQUIRE(s.layout().get(first) && s.layout().get(second));
+    REQUIRE(s.store(first) && s.layout().get(second));
     const auto stored = s.save();
-    if (key == "metric.tower") {
-        s.press("7");
-        REQUIRE(s.preview().object.id == id);
-        s.press("escape");
-        REQUIRE(s.save() == stored);
-    }
 
     Sandbox resumed(room());
-    REQUIRE(resumed.load(stored) && !resumed.layout().get(id));
+    REQUIRE(resumed.load(stored) && !resumed.layout().get(first) && resumed.layout().get(second));
     lookAt(resumed, {240, 250, 0});
-    // Only the old integrated mountain needs to come back through storage.
-    resumed.press(key == "mountain" ? "l" : "tab");
-    for (char c : query) {
-        resumed.press(c == ' ' ? "space" : std::string(1, c));
-    }
+    REQUIRE(resumed.retrieve(key) && !resumed.preview().object.id);
+    resumed.press("escape");
+    REQUIRE(resumed.save() == stored);
+
+    // Only the storage browser should restore the specific returned copy.
+    resumed.press("l");
     resumed.press("enter");
-    REQUIRE(resumed.preview().object.id == id && resumed.place());
-    REQUIRE(resumed.layout().get(id) && copies(resumed, key) == 1);
+    REQUIRE(resumed.preview().object.id == first && resumed.place());
+    REQUIRE(resumed.layout().get(first) && resumed.layout().get(second) && copies(resumed, key) == 2);
     resumed.undo();
     REQUIRE(resumed.save() == stored);
     resumed.undo(true);
-    REQUIRE(resumed.layout().get(id) && !resumed.retrieve(key));
 
     Sandbox other(room());
-    REQUIRE(other.retrieve(key)); // Stock belongs to each layout independently.
     REQUIRE(other.load(resumed.save()));
-    REQUIRE(other.layout().get(id) && !other.retrieve(key));
+    REQUIRE(other.layout().get(first) && other.layout().get(second) && other.retrieve(key));
+}
+
+void catalogueAndHotkeys() {
+    Sandbox s(room());
+    lookAt(s, {240, 250, 0});
+    s.press("7");
+    REQUIRE(s.preview().object.key == "metric.tower" && s.place());
+    const Id first = s.layout().next - 1;
+    lookAt(s, {325, 410, 0});
+    s.press("tab");
+    for (char c : std::string("bell tower")) {
+        s.press(c == ' ' ? "space" : std::string(1, c));
+    }
+    s.press("enter");
+    REQUIRE(s.preview().object.key == "metric.tower" && !s.preview().object.id && s.place());
+    REQUIRE(copies(s, "metric.tower") == 2 && s.store(first));
+    s.press("7");
+    REQUIRE(s.preview().object.key == "metric.tower" && !s.preview().object.id);
 }
 
 void summitExtension(const std::string& base, const std::string& partner) {
     Sandbox s(room());
-    lookAt(s, {325, 410, 0});
-    REQUIRE(s.retrieve(partner) && s.place());
-    const Id id = s.layout().objects.rbegin()->first;
-    lookAt(s, {240, 250, 0});
-    REQUIRE(s.retrieve(base) && s.place());
-    const Id baseId = s.layout().objects.rbegin()->first;
-    REQUIRE(s.network().links().empty());
     const bool fromBase = base == "mountain.base";
-    const auto before = s.save();
-    s.press("f", false, fromBase);
-    REQUIRE(s.save() == before);
+    for (const double y : {250., 410.}) {
+        lookAt(s, {265, y, 0});
+        REQUIRE(s.retrieve(base) && s.place());
+        const Id baseId = s.layout().next - 1;
+        s.press("f", false, fromBase);
+        const Id added = s.layout().next - 1;
+        REQUIRE(added != baseId && s.layout().get(added)->key == partner);
+        const auto& prop = *s.layout().get(fromBase ? baseId : added);
+        const auto& ramp = *s.layout().get(fromBase ? added : baseId);
+        const auto& top = rails().at(ramp.key).ports.at(1);
+        REQUIRE(!prop.rail() && s.network().links().empty());
+        REQUIRE((ramp.pose.world(top.pos) - prop.pose.world({0, 0, mountainRise})).length() < .001);
+    }
+    REQUIRE(copies(s, base) == 2 && copies(s, partner) == 2);
+    if (fromBase) {
+        // A second bare summit must be recognized even when the first mountain
+        // is elsewhere. F should continue downhill, not add another base.
+        const Id ramp = s.layout().next - 1;
+        REQUIRE(s.extend());
+        const Id hill = s.layout().next - 1;
+        REQUIRE(s.layout().get(hill)->key == "alpine.hill");
+        REQUIRE(s.network().connected({ramp}) == std::set<Id>{ramp, hill});
+    }
+}
 
-    // Returning the partner lets F (or Shift+F from the base) reuse the same toy.
+void mountainRadiiAreIndependent() {
+    Sandbox s(room());
+    lookAt(s, {240, 250, 0});
+    REQUIRE(s.retrieve("legacy.incline.mountain") && s.place());
+    const auto id = s.layout().next - 1;
+    lookAt(s, {325, 410, 0});
+    REQUIRE(s.retrieve("incline.mountain") && s.place());
     REQUIRE(s.store(id));
-    s.press("f", false, fromBase);
-    REQUIRE(s.layout().get(id) && copies(s, partner) == 1);
-    const auto& prop = *s.layout().get(fromBase ? baseId : id);
-    const auto& ramp = *s.layout().get(fromBase ? id : baseId);
-    const auto& top = rails().at(ramp.key).ports.at(1);
-    REQUIRE(!prop.rail() && s.network().links().empty());
-    REQUIRE((ramp.pose.world(top.pos) - prop.pose.world({0, 0, mountainRise})).length() < .001);
-}
-
-void mountainRadiiShareStock() {
-    for (bool oldFirst : {true, false}) {
-        const std::string first = oldFirst ? "legacy.incline.mountain" : "incline.mountain";
-        const std::string second = oldFirst ? "incline.mountain" : "legacy.incline.mountain";
-        Sandbox s(room());
-        lookAt(s, {240, 250, 0});
-        REQUIRE(s.retrieve(first) && s.place());
-        const auto id = s.layout().objects.rbegin()->first;
-        REQUIRE(!s.retrieve(second));
-        const auto before = s.save();
-        REQUIRE(s.store(id));
-        REQUIRE(s.retrieve(second) && s.preview().object.id == id && s.place());
-        REQUIRE(copies(s, first) == 0 && copies(s, second) == 1);
-        REQUIRE(s.layout().get(id)->key == second && !s.retrieve(first));
-        s.undo();
-        s.undo();
-        REQUIRE(s.save() == before);
-    }
-}
-
-void ordinaryPieces() {
-    for (const auto& key : {"short", "incline.left", "hill.straight", "bridge.red"}) {
-        Sandbox s(room());
-        lookAt(s, {240, 250, 0});
-        REQUIRE(s.retrieve(key) && s.place());
-        lookAt(s, {325, 410, 0});
-        s.press("d", true);
-        REQUIRE(s.preview().object.key == key && s.place());
-        REQUIRE(copies(s, key) == 2);
-    }
+    REQUIRE(s.retrieve("incline.mountain") && !s.preview().object.id);
+    REQUIRE(copies(s, "legacy.incline.mountain") == 1 && copies(s, "incline.mountain") == 1);
 }
 } // namespace
 
 int main() {
-    limitedPiece("metric.tower", "bell tower");
-    limitedPiece("alpine.end", "mountain curl");
-    limitedPiece("alpine.lodge", "mountain lodge");
-    limitedPiece("mountain.base", "mountain base");
-    limitedPiece("mountain", "mountain");
-    limitedPiece("incline.mountain", "mount inc");
-    summitExtension("mountain.base", "incline.mountain");
+    for (const auto& key : {"metric.tower", "tower", "alpine.end", "alpine.curl", "alpine.hill", "alpine.summit",
+                            "mountain.base", "mountain", "incline.mountain", "legacy.incline.mountain", "short",
+                            "incline.left", "hill.straight", "bridge.red"}) {
+        duplicatePiece(key);
+    }
+    catalogueAndHotkeys();
+    summitExtension("mountain.base", "alpine.summit");
     summitExtension("incline.mountain", "mountain.base");
-    mountainRadiiShareStock();
-    ordinaryPieces();
+    mountainRadiiAreIndependent();
     std::cout << "Inventory tests passed\n";
 }

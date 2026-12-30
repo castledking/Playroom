@@ -139,7 +139,7 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Building shortcuts | 6 half straight, 7 clock tower, 8 strut, 9 red suspension bridge, 0 blue suspension bridge |
 | Pick up a bin, switch or vehicle | Right-click, select Pick up. E performs the primary action |
 | Place or cancel | Left-click or Enter to place. Right-click or Esc to cancel. Red means the position is invalid |
-| Keep building with the same toy | Shift+click or Shift+Enter places a fresh copy and keeps the next one ready. Moving an existing object or placing a limited piece ends placement |
+| Keep building with the same toy | Shift+click or Shift+Enter places a fresh copy and keeps the next one ready. Moving an existing object ends placement |
 | Turn, change reach, nudge on room axes | Q / R, wheel, arrows. Hold Shift for finer steps |
 | Adjust height, reset adjustments | Page Up / Down by one level (10.2 cm or classic 12 cm), Shift for 1 cm, Home to reset reach and offsets |
 | Toggle 5 cm grid or endpoint magnet | G or M while holding a piece |
@@ -175,7 +175,7 @@ Ctrl+click each piece to include it. A plain click can also start the selection.
 
 Use **Ctrl+Shift+click** on an end track to pick out a whole connected line, including stacked supports at its joints. Ctrl+click to adjust the selection before moving it. When moving trains together with scenery, include the track under each vehicle. Delete returns the group to storage. Ctrl+D previews a duplicate immediately. Ctrl+C keeps a copy for repeated Ctrl+V placements.
 
-Include the track under each vehicle when copying a train with other objects. Copies start stopped and retain couplings to copied locomotives. A selection containing only vehicles can be placed on a different track. Deselect one-per-layout pieces before copying. Move or include trains before deleting their track.
+Include the track under each vehicle when copying a train with other objects. Copies start stopped and retain couplings to copied locomotives. A selection containing only vehicles can be placed on a different track. Move or include trains before deleting their track.
 
 ### Fitting track together
 
@@ -201,7 +201,7 @@ Older layouts retain their original geometry. To repair one, open **Tab** and se
 
 Use the blue tote for structures or press **Tab** and type a few words in any order.
 
-The clock tower, classic mountain, curved Mountain incline and individual alpine landmarks are limited pieces. The catalogue shows how many are available. Use **E** to reposition one or **Delete** to return it to storage. The tote, quick keys, catalogue and **F** all draw from the same supply.
+You can place as many copies of each toy as you like, including clock towers, mountains and inclines. The catalogue and totes always give you a fresh copy. Use **E** to move a particular piece, **Delete** to store it or **L** to restore it.
 
 - **Standard turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
 - **Clock tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
@@ -210,11 +210,11 @@ The clock tower, classic mountain, curved Mountain incline and individual alpine
 - **Struts** are optional. Press **8**, aim at a raised joint and click. Each strut has two legs with room for a lower train between them. **F** stacks another matching strut. Moving or removing one leaves the rails where they are.
 - **Bridges** start one level above the floor with four attached piers. For a higher bridge, place a strut with **8**, then press **9** for red or **0** for blue. Aim at the top of the strut and click, or use **F** with the strut selected. **Shift+F** sends the span the opposite way. Press **8** again, aim at either hanging foot at the far end and click to [slide the second strut underneath](Docs/Screenshots/BridgeFootSnap.png). The truss bridge works the same way. **Page Down** allows a flat span at floor level.
 - **Tunnel hills** carry a straight or curved track above an independent straight tunnel. Attach a hill to a ramp crest with **F** to connect its upper track. Right-click the hill to choose the other line.
-- **Mountain ramp** starts on the tunnel hill’s arch. Aim the ramp at the arch and click, or select the hill and press **F**. The ramp climbs from 10.2 to 20.4 cm over 45.72 cm. Press **F** to fit the cargo lodge. To build backwards from that lodge, press **Shift+F** and then **F** to add the ramp and hill.
-- **Classic summit** has two approaches. From the Mountain ramp, press **Shift+F** to add the gentler **Summit extension**, then **F** to fit the 36 cm mountain. You can also start on the floor with the original curved **Mountain incline**.
+- **Mountain ramp** climbs directly from the 10.2 cm tunnel arch to the 36 cm summit over a 45.72 cm run. Aim the ramp at the arch and click, or select the hill and press **F**. Press **F** again to fit the tall mountain.
+- **Building downhill** starts with the mountain selected. Press **Shift+F** to fit the ramp, then **F** for the hill and **F** again for the curl. The original curved **Mountain incline** still connects the floor to the same summit.
 - **Bare summits** accept a separate rail. With the mountain selected, press **F** for the green **Mountain end stop**, or hold a track and press **F** to continue across the summit. On an older mountain, right-click and choose **Detach summit track** to edit it separately.
 - **Mountain platform** appears automatically when you aim a strut at a 36 cm divider with the magnet on. Look for **Joint + platform**. Click once to place the 5.4 cm base and a 10.2 cm strut, then press **F** twice to finish the stack. An occupied base turns the preview red. The platform also appears separately in the structures tote.
-- **Mountain curl** stands on the floor. Press **E** to open or cap its lower connector. Use **F** three times to fit the tunnel hill, approach ramp and cargo lodge. Right-click the stopped cargo truck and choose **Take cargo crate**. Click the lodge to send the crate down the chute. Take it from the bottom tray with **E** and click the truck to reload.
+- **Mountain curl** stands on the floor. Press **E** to open or cap its lower connector. Use **F** three times to fit the tunnel hill, ramp and mountain. Right-click the stopped cargo truck and choose **Take cargo crate**. Click the mountain to send the crate down the chute. Take it from the bottom tray with **E** and click the truck to reload.
 
 ![A locomotive on the lower line between two struts carrying a suspension bridge](Docs/Screenshots/StackedBridge.png)
 

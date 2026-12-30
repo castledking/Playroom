@@ -30,7 +30,7 @@ The HUD uses a 900-unit reference height with at least 1,000 units across. Both 
 
 Each tote card borrows a catalogue item. Its miniature uses the shape recipe and sampled track mesh, including the support piers on bridges. Renderers cache the transparent result by item key and size. A custom mesh override still needs a representative shape recipe for its miniature.
 
-An item marked `onePerLayout` has one available copy until placed. The tower, Mountain and Mountain incline use this flag. Retrieval and commit both check the current layout, so automatic extension obeys the same limit as the catalogue. A stored copy keeps its ID. Undo, redo and load restore availability from the objects. Existing layouts with multiple copies keep them and cannot add more while any are in use.
+Every toy supports multiple copies. The catalogue, totes and automatic extensions create fresh objects. Moving a placed item or restoring a stored copy by ID preserves that object’s state. Multi-selection copies get new IDs and keep links between the copied objects.
 
 There is one local player per room. An Unreal network implementation should separate the world's authoritative session from the local pawn, replicate edit commands and route state, and keep the camera and menu local. The current bounded snapshot history is for single-player editing.
 
@@ -114,7 +114,7 @@ The Unreal mesh builder sweeps a bevelled profile along the train path, includin
 
 The 10 cm half straight shares its length with the lead into a turnout branch. The classic incline rises 12 cm in 40 cm. The metric incline rises 10.2 cm in 38.1 cm. Separate keys preserve existing socket positions. The 90° climbing curves use a 40 cm radius.
 
-The straight Mountain ramp starts on the hill arch, one metric level up. Its optional Summit extension starts two levels up. Both sections have standard ports and horizontal tangents. Each segment’s world height comes from its placement pose plus the local path rise. This lets the builder work down from a bare summit as well as up from the hill. The original 180° Mountain incline still reaches the 36 cm summit directly. The two bare mountain models supply a shelf placement pose with no graph edges. A separate green end stop provides a terminal path, or a regular track continues through. Detaching an older integrated summit keeps the rail ID and cursor positions on the stop. See [Mountain Set](MountainSet.md) for the lower lodge, cargo and approach geometry.
+The Mountain ramp starts on the hill arch at 10.2 cm. A single cubic path climbs 25.8 cm over 45.72 cm to the 36 cm summit. Its horizontal tangent handles each span 20% of the run. The original 180° Mountain incline reaches the same summit from the floor. Each mountain supplies a shelf placement pose with no graph edges. The builder checks the position of the crest against all placed shelves so each mountain can be built in either direction. A separate green end stop provides a terminal path, or a regular track continues through. Detaching an older integrated summit keeps the rail ID and cursor positions on the stop. See [Mountain Set](MountainSet.md) for cargo, approach geometry and compatibility with earlier layouts.
 
 Gray tracks copy the stock route definitions at registration. The independent `gray.*` keys preserve finish through saves, the catalogue and the storage library. `railProfile` selects the same geometry, camera angles and placement controls as the original profile. `railFamily` still distinguishes legacy radius variants for inventory and migration.
 
@@ -166,6 +166,6 @@ The shared little-endian payload begins with `PLRM`, a 32-bit version and the cu
 
 Loading version 1 splits each placed tower's original lower track into a separate short straight. Vehicles and links follow their original lines. If the legacy tower itself was suspended above the floor, its upper routes become a compact crossing at their original height. Stored towers add no track. Versions 1 and 2 resolve affected bends, turnouts, curved tunnel hills and climbing curves to their original 38 cm cubic paths before reconstructing the graph. Their links, vehicle distances and stored pieces keep the old geometry.
 
-Migration happens in memory. The next manual save writes version 3 with distinct keys for both radii. Builds that only read versions 1 and 2 cannot open that new file. The catalogue shows the earlier R38 family when the layout includes any such piece, placed or stored. The two mountain inclines draw from the same one-per-layout stock.
+Migration happens in memory. The next manual save writes version 3 with distinct keys for both radii. Builds that only read versions 1 and 2 cannot open that new file. The catalogue shows the earlier R38 family when the layout includes any such piece, placed or stored.
 
 The ID budget is 8,192 objects, including stored items. Converting a version 1 layout requires one free ID per placed tower. The camera, open menus, hand preview and undo history are transient. To change the format, add a new version reader and a previous-version fixture before updating the writer.

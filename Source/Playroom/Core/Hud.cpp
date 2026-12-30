@@ -20,10 +20,12 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"metric.right", {"Right incline", "90° · 10.2 cm rise"}},
         {"metric.plinth", {"Mountain platform", "5.4 cm · Strut base"}},
         {"mountain.base", {"Mountain base", "Bare summit · 36 cm"}},
+        {"mountain.tray", {"Mountain base", "Crate in tray"}},
         {"mountain.stop", {"Mountain end stop", "Green · 32 cm"}},
         {"mountain.ramp", {"Legacy direct ramp", "Classic · 36 cm rise"}},
-        {"alpine.approach", {"Mountain ramp", "Hill arch to lodge"}},
-        {"alpine.extension", {"Summit extension", "20.4 to 36 cm"}},
+        {"alpine.summit", {"Mountain ramp", "Hill arch to summit"}},
+        {"alpine.approach", {"Legacy lower ramp", "Hill arch to lodge"}},
+        {"alpine.extension", {"Legacy upper ramp", "20.4 to 36 cm"}},
         {"alpine.ramp", {"Legacy direct ramp", "Lodge · 20.4 cm rise"}},
         {"alpine.end", {"Mountain curl", "Ground · End stop"}},
         {"alpine.curl", {"Mountain curl", "Ground · Open end"}},
@@ -251,8 +253,6 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
         const int local = i - first;
         const auto& choice = options[i];
         const Item& item = catalogue.at(choice.action);
-        const auto* unique = limitedPiece(item.key);
-        const bool used = unique && !unique->stored;
         const bool focusCard = row == i;
         const double origin = count < columns ? (w - count * cardW - (count - 1) * 14) / 2 : 24;
         const double a = x + origin + (local % columns) * (cardW + 14);
@@ -262,19 +262,15 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
         const int inset = focusCard ? 3 : 1;
         p.box(a + inset, b + inset, cardW - 2 * inset, cardH - 2 * inset, focusCard ? pale : white, 15 - inset);
         const double size = trainTray ? 170 : 108;
-        p.icon(a + (trainTray ? 25 : 12), b + (cardH - size) / 2 + 3, size, item, used ? .62 : 1.);
+        p.icon(a + (trainTray ? 25 : 12), b + (cardH - size) / 2 + 3, size, item);
         p.box(a + 10, b + 10, 24, 24, focusCard ? spruce : 0xe9eadf, 7);
         p.center(a + 10, b + 11, 24, 21, std::to_string(local + 1), focusCard ? white : muted);
         const auto caption = describe(item);
         const double left = a + (trainTray ? 212 : 131), span = a + cardW - left - 11;
-        const double mid = b + cardH / 2 - (item.onePerLayout && !choice.id ? 14 : 0);
+        const double mid = b + cardH / 2;
         p.label(left, mid - 28, span, trainTray ? 30 : 25, caption.name, deep, true);
         p.label(left, mid + 5, span, 20, choice.id ? "Stored  #" + std::to_string(choice.id) : caption.detail,
                 muted);
-        if (item.onePerLayout && !choice.id) {
-            p.box(left, mid + 33, 102, 25, used ? 0xffdbbc : 0xccebdd, 7);
-            p.center(left + 4, mid + 36, 94, 19, used ? "In room" : "1 available", used ? 0x803a17 : spruce);
-        }
         target(a, b, cardW, cardH, UiAction::Choose, i);
     }
     const double footer = y + h - 46;
@@ -389,7 +385,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
         if (ghost.object.rail() || ghost.object.strut()) {
             hints.push_back({"PgUp/Dn", "Height"});
         }
-        if (paste.empty() && !cargoSource && !ghost.object.id && !item->onePerLayout) {
+        if (paste.empty() && !cargoSource && !ghost.object.id) {
             hints.push_back({"Shift + LMB", "Repeat"});
         }
         hints.push_back({"RMB", "Cancel"});
@@ -458,7 +454,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             }
             if (hit.id) {
                 hints.push_back({"E", alpineCurl(o->key) ? (o->key == "alpine.end" ? "Open end" : "Close end")
-                                      : o->key == "alpine.tray"                         ? "Take crate"
+                                      : mountainBase(o->key) && carriesCrate(o->key)    ? "Take crate"
                                       : o->bin()                                        ? "Open tote"
                                       : o->rail() && rails().at(o->key).switchPort >= 0 ? "Switch route"
                                                                                         : "Pick up"});

@@ -64,6 +64,9 @@ void physicalTotes(double aspect) {
         std::set<std::string> seen;
         for (int page = 0;; ++page) {
             const auto frame = s.frame(aspect);
+            for (const auto& ink : frame.hud) {
+                REQUIRE(ink.text != "1 available" && ink.text != "In room");
+            }
             int count = 0;
             for (const auto& control : frame.controls) {
                 const double scale = hudScale(aspect, 1.);
@@ -100,10 +103,12 @@ void physicalTotes(double aspect) {
         } else {
             REQUIRE(seen.contains("metric.tower") && seen.contains("metric.bridge.blue") &&
                     seen.contains("metric.strut"));
-            REQUIRE(seen.contains("alpine.end") && seen.contains("alpine.hill") && seen.contains("alpine.lodge"));
+            REQUIRE(seen.contains("alpine.end") && seen.contains("alpine.hill") && seen.contains("alpine.summit"));
             REQUIRE(seen.contains("incline.mountain") && !seen.contains("alpine.curl"));
             REQUIRE(seen.contains("mountain.base") && seen.contains("mountain.stop"));
-            REQUIRE(seen.contains("alpine.approach") && seen.contains("alpine.extension"));
+            REQUIRE(!seen.contains("alpine.lodge") && !seen.contains("alpine.tray") &&
+                    !seen.contains("mountain.tray"));
+            REQUIRE(!seen.contains("alpine.approach") && !seen.contains("alpine.extension"));
             REQUIRE(!seen.contains("alpine.ramp") && !seen.contains("mountain.ramp"));
             REQUIRE(seen.contains("metric.plinth"));
         }
@@ -263,12 +268,18 @@ void repeatPlacement() {
     REQUIRE(s.retrieve("short", first) && s.preview().valid);
     s.press("lmb", false, true);
     REQUIRE(s.preview().object.key.empty() && s.layout().objects.size() == start + 2);
-    for (const auto& key : {"tower", "mountain", "incline.mountain"}) {
-        Sandbox unique(room);
-        lookAt(unique, {240, 250, 0});
-        REQUIRE(unique.retrieve(key) && unique.preview().valid);
-        unique.press("lmb", false, true);
-        REQUIRE(find(unique, key) && unique.preview().object.key.empty() && !unique.retrieve(key));
+    for (const auto& key : {"tower", "metric.tower", "mountain.base", "alpine.end", "alpine.hill", "alpine.summit",
+                            "incline.mountain"}) {
+        Sandbox repeated(room);
+        lookAt(repeated, {240, 250, 0});
+        REQUIRE(repeated.retrieve(key) && repeated.preview().valid);
+        repeated.press("lmb", false, true);
+        const Id original = find(repeated, key);
+        REQUIRE(original && repeated.preview().object.key == key && !repeated.preview().object.id);
+        lookAt(repeated, {325, 410, 0});
+        REQUIRE(repeated.place());
+        const Id copy = repeated.layout().next - 1;
+        REQUIRE(original != copy && repeated.layout().get(original) && repeated.layout().get(copy)->key == key);
     }
 }
 
