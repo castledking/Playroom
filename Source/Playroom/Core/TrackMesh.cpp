@@ -253,8 +253,9 @@ struct Mould {
         tongue(tip - .8, tip, .62);
     }
 
-    void deck(const Finish& f, bool elevated, bool second, bool points, bool diamond, bool selected, double lead,
+    void deck(const Finish& f, bool elevated, int index, bool points, bool diamond, int layer, double lead,
               double middle, bool symmetric) {
+        const bool second = index != 0;
         const bool fork = points && second;
         const bool through = fork && !ownsStart && !ownsEnd;
         const double begin = fork ? std::max(lead, socketDepth()) : 0.;
@@ -271,10 +272,10 @@ struct Mould {
             // Both exits on the T already have moulded ends on the curved arms.
             bed(0, end, .04);
         } else if (fork) {
-            // The concealed portion of the branch is recessed 0.2 mm so the
-            // moulds can't flicker where they merge. Both exits are flush.
+            // Recess each adjoining bed by another 0.2 mm where they merge.
+            // All exits are flush regardless of the number of branches.
             const double split = end - socketDepth() - 1.;
-            bed(lead, split, .02);
+            bed(lead, split, .02 * index);
             bed(split, end, 0);
         } else {
             // The primary path already supplied the shared switch socket.
@@ -320,12 +321,12 @@ struct Mould {
                 runner(middle + gauge + gap, end);
             } else if (through) {
                 runner(begin, end - socketDepth(), railTop - .085);
-            } else if (points && !selected) {
+            } else if (points && layer) {
                 const double a = std::max(lead, socketDepth());
                 if (!second) {
                     strip(0, a, centre, railHeadWidth, seat, railTop, .105, 0xffb728, f.edge, true);
                 }
-                runner(a, end - 2, railTop - .045);
+                runner(a, end - 2, railTop - .045 * layer);
                 runner(end - 2, end);
             } else {
                 runner(begin, end);
@@ -357,15 +358,18 @@ struct Mould {
 TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
     TrackMesh mesh;
     const auto family = railProfile(def.key);
-    const bool tee = isTee(def.key);
+    const bool tee = isTee(def.key), threeWay = isThreeWay(def.key);
+    // The three-way fork has a full straight down its middle. Its offshoots
+    // each clear the centre roadbed like a conventional single turnout.
     const bool symmetric = tee || family == "fork.y";
-    const bool split = symmetric || family == "fork.left" || family == "fork.right" || family == "parallel.left" ||
-                       family == "parallel.right";
+    const bool split = symmetric || threeWay || family == "fork.left" || family == "fork.right" ||
+                       family == "parallel.left" || family == "parallel.right";
     const bool points = split || family == "left" || family == "right";
     const bool diamond =
         family == "crossing" || family == "crossing.compact" || family == "tower" || family == "city";
     const bool ramp = isIncline(def.key), gray = grayTrack(def.key);
-    const double lead = railFamily(def.key) == def.key && points && (!split || family == "fork.y") ? halfRun : 0.;
+    const bool sharedLead = !split || family == "fork.y" || threeWay;
+    const double lead = railFamily(def.key) == def.key && points && sharedLead ? halfRun : 0.;
     for (int i = 0; i < int(def.paths.size()); ++i) {
         const auto& path = def.paths[i];
         const bool high = raised || ramp || isBridge(def.key) || path.sample(0).pos.z >= railRise;
@@ -381,7 +385,10 @@ TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
             finish.rail = selected ? 0xffb728 : gray ? 0x526270 : 0x936035;
         }
         const double middle = family == "city" && i == 0 ? cityCrossingX : mould.length / 2;
-        mould.deck(finish, high, i != 0, points, diamond, selected, lead, middle, symmetric);
+        // Keep the selected runners on top and separate the two idle pairs
+        // where they cross each other. Only the straight owns the shared lead.
+        const int layer = threeWay ? (i + 3 - branch) % 3 : (selected ? 0 : 1);
+        mould.deck(finish, high, i, points, diamond, layer, lead, middle, symmetric);
         if (split && routeAt(def, path.from, branch) == i) {
             mould.blade(false, lead);
         }

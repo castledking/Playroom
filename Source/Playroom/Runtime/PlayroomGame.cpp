@@ -510,7 +510,8 @@ void APlayroomPawn::UpdateScene()
     }
 #endif
     const auto& View = LastFrame.camera;
-    Eyes->SetRelativeLocationAndRotation({View.pos.x, View.pos.y, View.pos.z}, FRotator(View.pitch, View.yaw, 0));
+    Eyes->SetRelativeLocationAndRotation({View.pos.x, View.pos.y, View.pos.z},
+                                         FRotator(View.pitch, View.yaw, View.roll));
     Eyes->SetFieldOfView(float(View.fov));
     Scene->Present(LastFrame);
 }

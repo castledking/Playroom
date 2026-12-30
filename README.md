@@ -158,9 +158,9 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 
 ### Driving a train
 
-Use **+** and **−** to set the cruising speed. The HUD shows that setting when stopped and the actual speed while running. Trains slow down on climbs, gain speed on descents and coast for a few seconds on level track. A long train starts to accelerate as more of its cars come over the crest. **T** stops the train immediately.
+Use **+** and **−** to set the cruising speed. The HUD shows that setting when stopped and the actual speed while running. Watch for **Climbing**, **Downhill** and **Coasting** alongside the speed. Trains slow down on climbs, gain speed on descents and coast for a few seconds on level track. A long train starts to accelerate as more of its cars come over the crest. **T** stops the train immediately.
 
-Cars stay upright at speeds up to 27 cm/s. Above that, each car leans gently into its own turn. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
+Cars stay upright at speeds up to 27 cm/s. Above that, each car leans into its own turn by up to 7°. Press **V** twice for the cab camera, which follows half the lean. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
 
 ### Editing a group
 
@@ -181,6 +181,7 @@ The standard 45° and 90° curves have a **40 cm radius**. A long straight spans
 - A tight 90° curve matches the small forks at a 20 cm radius. Long 45° and 90° bends have a 60 cm radius. Use a long bend outside a standard bend for concentric tracks 20 cm apart.
 - **Parallel forks** divide one line into two parallel exits 20 cm apart, matching the outer bays at Grand Central. Search for `parallel` and pick the left or right version.
 - **T junction** has two 90° bends and a straight across the top. Aim at an approach and press **E** to change its points. Right-click to choose any approach or choose where **F** builds.
+- **3-way fork** combines both Y curves with a 40 cm straight. Search for `three way` or `gray three way`, or right-click an empty Y and choose **Swap for 3-way fork**. Press **E** to cycle straight, left and right. Right-click to set a route directly or to choose a different exit to extend with **F**.
 - **Y switch** branches 45° left or right. Press **E** to change sides. To convert a station junction, right-click the existing left or right switch and choose **Swap for Y switch**. Then right-click the adjoining 40 cm bridge and choose **Swap for switch**. The game tries both hands and both orientations, preferring the one that joins the most sockets. **Ctrl+Z** undoes each swap.
 - The straight route through a standard switch matches one long. Its branch follows one half straight and a 45° bend in the chosen direction.
 - Click the desired arm of either crossing, then press **F** to extend it. Right-click to choose a line when another piece hides the arm.

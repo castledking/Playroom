@@ -18,6 +18,7 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"fork.left", {"Small left fork", "90° · R20"}},
         {"fork.right", {"Small right fork", "90° · R20"}},
         {"fork.y", {"Y switch", "Left or right · 45°"}},
+        {"fork.three", {"3-way fork", "Left · Straight · Right"}},
         {"fork.t", {"T junction", "3 switches · 90°"}},
         {"parallel.left", {"Parallel fork L", "20 cm left"}},
         {"parallel.right", {"Parallel fork R", "20 cm right"}},
@@ -386,6 +387,14 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             }
             if (motor && motor->motor()) {
                 status = motor->running ? "Running" : "Stopped";
+                if (motor->running) {
+                    const double grade = graph.sample(motor->at).tangent.z * (motor->speed < 0 ? -1 : 1);
+                    if (std::abs(grade) > .035) {
+                        status = grade > 0 ? "Climbing" : "Downhill";
+                    } else if (motor->speedBias > 1.) {
+                        status = "Coasting";
+                    }
+                }
                 const double speed = motor->running ? motor->travelSpeed() : motor->speed;
                 status += "  ·  " + std::to_string(std::lround(speed)) + " cm/s";
                 if (!motor->running) {
@@ -405,6 +414,9 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             }
         } else {
             status = hit.id ? (o->rail() ? "Ctrl + Shift + click · Line" : "Ctrl + click to select") : "Selected";
+            if (isThreeWay(o->key)) {
+                status = std::string("Route · ") + forkRoutes[o->branch];
+            }
             if (hit.id) {
                 hints.push_back({"E", o->bin()                                          ? "Open tote"
                                       : o->rail() && rails().at(o->key).switchPort >= 0 ? "Switch route"

@@ -287,7 +287,7 @@ int main() {
     const auto standard = cap(trackMesh(rails().at("short"), false, 0), {}, {-1, 0, 0});
     for (const auto& [key, def] : rails()) {
         for (bool raised : {false, true}) {
-            for (int branch = 0; branch <= (isTee(key) ? 7 : def.switchPort >= 0 ? 1 : 0); ++branch) {
+            for (int branch = 0; branch < (def.switchPort >= 0 ? switchSettings(key) : 1); ++branch) {
                 variant = key + (raised ? " raised" : " base") + (branch ? " branch" : "");
                 const auto mesh = trackMesh(def, raised, branch);
                 triangles(mesh);

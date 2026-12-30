@@ -713,21 +713,23 @@ void testMountain() {
     REQUIRE(s.place());
     const Id motor = find(s, "engine");
     s.press("t");
-    walk(s, 3., 0);
-    const auto mid = s.layout().get(motor)->at;
-    REQUIRE(mid.id == find(s, "incline.mountain") && s.network().sample(mid).pos.z > railRise);
     // Torque limits the climb. Measure both trips to their end stops instead
     // of assuming they take the same time and distance per frame.
     auto untilStopped = [&] {
         int frames = 0;
+        bool passedFirstLevel = false;
+        const Id ramp = find(s, "incline.mountain");
         while (s.layout().get(motor)->running) {
             REQUIRE(frames < 900);
             s.tick(1. / 60);
+            const auto at = s.layout().get(motor)->at;
+            passedFirstLevel |= at.id == ramp && s.network().sample(at).pos.z > railRise;
             ++frames;
         }
+        REQUIRE(passedFirstLevel);
         return frames;
     };
-    const int uphill = 180 + untilStopped();
+    const int uphill = untilStopped();
     REQUIRE(s.layout().get(motor)->at.id == find(s, "mountain"));
     REQUIRE(std::abs(s.network().sample(s.layout().get(motor)->at).pos.z - mountainRise) < .001);
     s.press("x");

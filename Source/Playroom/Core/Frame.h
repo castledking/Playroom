@@ -19,6 +19,7 @@ struct Camera {
     Vec3 pos;
     double yaw = 0, pitch = 0; // degrees
     double fov = 86;           // horizontal
+    double roll = 0;            // cab view only
     Vec3 forward() const { return Vec3{std::cos(rad(pitch)), 0, std::sin(rad(pitch))}.rotated(yaw); }
 };
 // UI coordinates are in logical pixels at a reference height of 900.

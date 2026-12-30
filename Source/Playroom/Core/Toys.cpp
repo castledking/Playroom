@@ -515,15 +515,25 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
         kit.box({halfRun, side * 4.5, .8}, {5, 3, 1.6}, blue, 0, 0, 0, true);
         kit.round({halfRun, side * 5, 2}, {2.4, 2.4, 1.2}, coal);
         kit.box({halfRun, side * 5, 2.9}, {3.5, 1, 1}, amber, branch ? -side * 45 : 0);
-    } else if (family == "fork.left" || family == "fork.right" || family == "fork.y" ||
+    } else if (family == "fork.left" || family == "fork.right" || family == "fork.y" || isThreeWay(key) ||
                family == "parallel.left" || family == "parallel.right") {
         // Orange thumb tab on a moulded shelf outside the swept wheel path.
+        const bool threeWay = isThreeWay(key);
         const double side = family.ends_with("left") ? 1. : -1.;
-        const double x = family == "fork.y" ? 6. : 10.;
+        const double x = family == "fork.y" || threeWay ? 6. : 10.;
         const unsigned plastic = gray ? 0x78848d : raised ? teal : 0xc7894b;
-        kit.box({x, side * 5.1, .35}, {5, 2.6, .7}, plastic);
-        kit.box({x, side * 5.2, .72}, {3.25, .91, .12}, coal);
-        kit.round({x + (branch ? 1. : -1.), side * 5.2, 1.29}, {.89, .89, 1.27}, 0xff760b);
+        kit.box({x, side * 5.1, .33}, {5, 2.6, .66}, plastic);
+        kit.box({x, side * 5.2, .71}, {threeWay ? 3.91 : 3.25, .91, .12}, coal);
+        double slider = branch ? 1. : -1.;
+        if (threeWay) {
+            // Straight is the centre detent. Mark the throw on both sides.
+            constexpr double travel = 1.35;
+            slider = branch == 1 ? -travel : branch == 2 ? travel : 0.;
+            for (double offset : {-travel, 0., travel}) {
+                kit.box({x + offset, side * 6., .68}, {.21, .43, .09}, offset == slider ? amber : coal);
+            }
+        }
+        kit.round({x + slider, side * 5.2, 1.29}, {.89, .89, 1.27}, 0xff760b);
     } else if (key == "bridge") {
         viaduct(kit, length);
     } else if (key == "bridge.rainbow") {

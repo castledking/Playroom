@@ -339,6 +339,8 @@ double curveLean(int direction, double speed) {
     Sandbox game;
     seed(game, layout);
     EXPECT(game.couple(6) && game.operate(5));
+    game.press("v");
+    game.press("v"); // cab follows the motor body
     double previous = vehiclePart(game.frame(1), 5).roll;
     EXPECT(close(previous, 0));
     double peak = 0, coachPeak = 0, largestStep = 0;
@@ -348,7 +350,8 @@ double curveLean(int direction, double speed) {
         const auto frame = game.frame(1);
         const double roll = vehiclePart(frame, 5).roll;
         const double coach = vehiclePart(frame, 6).roll;
-        EXPECT(std::abs(roll) <= 3 && std::abs(coach) <= 3);
+        EXPECT(close(frame.camera.roll, roll * .5));
+        EXPECT(std::abs(roll) <= 7.001 && std::abs(coach) <= 7.001);
         if (speed <= 27) {
             EXPECT(close(roll, 0) && close(coach, 0));
         }
@@ -371,7 +374,7 @@ double curveLean(int direction, double speed) {
             run(game, 1);
             reversePeak = std::max(reversePeak, direction * vehiclePart(game.frame(1), 5).roll);
         }
-        EXPECT(reversePeak > .1 && reversePeak <= 3);
+        EXPECT(reversePeak > 5 && reversePeak <= 7.001);
         expectGap(game, 5, 6);
     }
     return peak;
@@ -380,8 +383,9 @@ double curveLean(int direction, double speed) {
 void speedDependentLean() {
     curveLean(-1, 17);
     curveLean(1, 27);
-    curveLean(-1, 47);
-    EXPECT(curveLean(1, 37) < curveLean(1, 47));
+    EXPECT(curveLean(-1, 47) > 5);
+    const double moderate = curveLean(1, 40);
+    EXPECT(moderate > 3 && moderate < curveLean(1, 47));
 }
 
 constexpr Id towerId = 8;

@@ -47,7 +47,7 @@ inline bool tunnelHill(const std::string& key) {
 inline bool selectablePaths(const std::string& key) {
     const auto profile = railProfile(key);
     return key == "tower" || profile == "crossing" || profile == "crossing.compact" || tunnelHill(key) ||
-           cityLandmark(key) || profile == "fork.t";
+           cityLandmark(key) || profile == "fork.t" || profile == "fork.three";
 }
 inline bool isSuspension(const std::string& key) {
     return key == "bridge.red" || key == "bridge.blue" || key == "bridge.rainbow";
@@ -67,6 +67,14 @@ inline bool plainCurve(const std::string& key) {
 inline bool isTee(const std::string& key) {
     return key == "fork.t" || key == "gray.fork.t";
 }
+inline bool isThreeWay(const std::string& key) {
+    return key == "fork.three" || key == "gray.fork.three";
+}
+// Three independent two-position levers on a T, one selector on a fork.
+inline int switchSettings(const std::string& key) {
+    return isTee(key) ? 8 : isThreeWay(key) ? 3 : 2;
+}
+inline constexpr const char* forkRoutes[]{"Straight", "Left", "Right"};
 inline bool hasRaisedVariant(const std::string& key) {
     const auto profile = railProfile(key);
     return profile == "half" || profile == "short" || profile == "long" || plainCurve(profile);

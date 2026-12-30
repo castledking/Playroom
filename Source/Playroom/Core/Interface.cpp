@@ -29,6 +29,12 @@ int routeAt(const Object& piece, Vec3 hit) {
     if (isTee(piece.key)) {
         return local.x > tightRadius * .75 ? 2 : int(local.y > 0);
     }
+    if (isThreeWay(piece.key)) {
+        if (local.x <= halfRun) {
+            return piece.branch;
+        }
+        return std::abs(local.y) <= railWidth / 2 ? 0 : local.y < 0 ? 1 : 2;
+    }
     if (piece.key == "grand.station") {
         return local.z >= railRise - 1.1 ? 2 : (local.y > 0 ? 1 : 0);
     }
@@ -143,7 +149,15 @@ void Sandbox::refreshOptions() {
             options.push_back({state.open ? "Close the door" : "Open the door", "use"});
         } else if (const auto* o = state.get(selected)) {
             const std::string primary = actionName(*o);
-            options.push_back({primary, "use"});
+            if (isThreeWay(o->key)) {
+                for (int i : {1, 0, 2}) {
+                    if (i != o->branch) {
+                        options.push_back({std::string("Route ") + lower(forkRoutes[i]), "route", i});
+                    }
+                }
+            } else {
+                options.push_back({primary, "use"});
+            }
             if (o->motor()) {
                 options.push_back({"Reverse direction", "x"});
                 options.push_back({"Couple or release last car", "k"});
@@ -155,8 +169,14 @@ void Sandbox::refreshOptions() {
             const auto profile = railProfile(o->key);
             if (railFamily(o->key) == o->key && (profile == "left" || profile == "right" || isBridge(o->key))) {
                 options.push_back({isBridge(o->key) ? "Swap for switch" : "Swap for Y switch", "swap"});
+            } else if (profile == "fork.y") {
+                options.push_back({"Swap for 3-way fork", "swap"});
             }
-            if (isTee(o->key)) {
+            if (isThreeWay(o->key)) {
+                for (int i : {1, 0, 2}) {
+                    options.push_back({std::string("Build from ") + lower(forkRoutes[i]), "path", i});
+                }
+            } else if (isTee(o->key)) {
                 options.push_back({o->branch & 2 ? "Left arm across" : "Left arm to stem", "points", 1});
                 options.push_back({o->branch & 4 ? "Right arm across" : "Right arm to stem", "points", 2});
                 options.push_back({"Build from left curve", "path", 0});
@@ -230,6 +250,8 @@ void Sandbox::choose(int index) {
         }
     } else if (choice.action == "points") {
         togglePoints(selected, choice.id);
+    } else if (choice.action == "route" && o && isThreeWay(o->key)) {
+        setPoints(*active(selected), choice.id);
     } else if (choice.action == "fit" || choice.action == "detach") {
         releasePlatforms(selected, choice.action == "fit");
     } else if (choice.action == "swap") {

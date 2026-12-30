@@ -11,8 +11,8 @@ void vehiclePose(Object& o, double& pitch, const Graph& graph) {
 // A geared toy motor resists gravity and restores the requested speed on
 // level track. Integrate dv/dt = -g * sin(grade) - v/tau for the speed bias.
 double trainStep(Object& motor, double slope, double seconds) {
-    constexpr double gravity = 48.; // cm/s² effective pull through the drive gears
-    constexpr double recovery = 1.1; // seconds to shed 63% of an excursion
+    constexpr double gravity = 126.; // cm/s² effective pull through the drive gears
+    constexpr double recovery = 1.35; // seconds to shed 63% of an excursion
     const double before = motor.travelSpeed();
     const double target = -gravity * recovery * (motor.speed < 0 ? -slope : slope);
     motor.setSpeedBias(target + (motor.speedBias - target) * std::exp(-seconds / recovery));
@@ -22,13 +22,13 @@ double trainStep(Object& motor, double slope, double seconds) {
 double turnLean(Vec3 from, Vec3 to, double speed, double seconds) {
     // The change of horizontal tangent gives lateral acceleration on the
     // actual route through a switch. It also handles reversing and yaw wrap.
-    const double t = std::clamp((std::abs(speed) - 27.) / 20., 0., 1.);
+    const double t = std::clamp((std::abs(speed) - 27.) / 18., 0., 1.);
     if (t == 0) {
         return 0;
     }
     const double lateral = speed * (from.x * to.y - from.y * to.x) / seconds;
-    const double angle = deg(std::atan(lateral / 1250.));
-    return t * t * (3. - 2. * t) * std::clamp(angle, -3., 3.);
+    const double angle = deg(std::atan(lateral / 420.));
+    return t * t * (3. - 2. * t) * std::clamp(angle, -7., 7.);
 }
 } // namespace
 
@@ -67,6 +67,7 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
                                                     {"fork.right", "Small right fork  /  90 degree switch"},
                                                     {"fork.t", "T junction  /  90 degree fork"},
                                                     {"fork.y", "Y switch  /  Left or right fork"},
+                                                    {"fork.three", "3-way fork switch  /  Straight, left or right"},
                                                     {"parallel.left", "Parallel fork  /  Left switch"},
                                                     {"parallel.right", "Parallel fork  /  Right switch"},
                                                     {"bridge.rainbow", "Rainbow bridge  /  Train lights"},
@@ -114,7 +115,7 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         } else if (def.switchPort >= 0) {
             // State zero on the floor uses the catalogue model.
             auto& variants = branches[key];
-            const int count = isTee(key) ? 8 : 2;
+            const int count = switchSettings(key);
             for (int i = 1; i < 2 * count; ++i) {
                 variants.push_back(trackShapes(key, i / 2, i % 2));
             }
@@ -475,18 +476,25 @@ bool Sandbox::togglePoints(Id id, int entry) {
     if (!o || !branches.count(o->key) || entry < 0 || entry > (isTee(o->key) ? 2 : 0)) {
         return false;
     }
-    if (occupied(id)) {
+    const int next = isTee(o->key) ? o->branch ^ (1 << entry) : (o->branch + 1) % switchSettings(o->key);
+    return setPoints(*o, next, entry);
+}
+
+bool Sandbox::setPoints(Object& piece, int branch, int entry) {
+    if (occupied(piece.id)) {
         notice("Wait for the train to clear the switch");
         return false;
     }
-    selected = id;
+    selected = piece.id;
     checkpoint();
-    o->branch ^= 1 << entry;
+    piece.branch = branch;
     rebuild();
-    const bool alternate = (o->branch & (1 << entry)) != 0;
-    if (entry) {
+    const bool alternate = (branch & (1 << entry)) != 0;
+    if (isThreeWay(piece.key)) {
+        notice(std::string("3-way fork  /  ") + forkRoutes[branch]);
+    } else if (entry) {
         notice(std::string(entry == 1 ? "Left arm" : "Right arm") + (alternate ? " to stem" : " straight across"));
-    } else if (isTee(o->key) || railProfile(o->key) == "fork.y") {
+    } else if (isTee(piece.key) || railProfile(piece.key) == "fork.y") {
         notice(alternate ? "Points set right" : "Points set left");
     } else {
         notice(alternate ? "Points set to branch" : "Points set straight");
@@ -725,7 +733,9 @@ Camera Sandbox::camera() const {
     }
     const auto p = part(o);
     if (watch == 2) {
-        return {p.pose.world({5, 0, 10}), p.pose.yaw, p.pitch - 8, 92};
+        // Keep the chase camera level. In the cab, follow half of the body
+        // movement so the horizon banks gently on fast corners.
+        return {p.pose.world({5, 0, 10}), p.pose.yaw, p.pitch - 8, 92, p.roll * .5};
     }
     const Vec3 at = p.pose.pos + Vec3{0, 0, 5};
     const Vec3 offset = Vec3{-53, 17, 36}.rotated(p.pose.yaw);

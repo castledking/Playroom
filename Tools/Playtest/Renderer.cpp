@@ -660,7 +660,7 @@ struct Renderer::Impl {
         glFrontFace(GL_CW);
         glUseProgram(scene);
         glBindTexture(GL_TEXTURE_2D, map);
-        const auto view = orientation(camera.yaw, camera.pitch);
+        const auto view = orientation(camera.yaw, camera.pitch, camera.roll);
         const Point columns[] = {view.x, view.y, view.z};
         const float focal = 1. / std::tan(rad(camera.fov * .5));
         glUniformMatrix3fv(glGetUniformLocation(scene, "view"), 1, false, &columns[0].x);

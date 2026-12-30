@@ -137,6 +137,108 @@ void swapAtStation() {
     EXPECT(game.save() == bytes);
 }
 
+void threeWayFork(const std::string& prefix) {
+    const auto& y = rails().at(prefix + "fork.y");
+    const auto& fork = rails().at(prefix + "fork.three");
+    EXPECT(fork.switchPort == 0 && fork.ports.size() == 4 && fork.paths.size() == 3);
+    EXPECT(near(fork.ports[1].pos, {40, 0}) && fork.ports[1].yaw == 0);
+    EXPECT(std::abs(fork.paths[0].length - 40) < 1e-6);
+
+    // Place a short line on the stem, the vacant centre socket and each original Y exit.
+    const Pose origin{{250, 300, railRise}, 0};
+    Layout layout;
+    layout.objects.emplace(1, Object{1, fork.key, origin});
+    layout.objects.emplace(2, Object{2, "short", {{230, 300, railRise}, 0}});
+    for (int branch : {0, 1, 2}) {
+        const auto& path = fork.paths[branch];
+        EXPECT(path.from == 0 && path.to == branch + 1);
+        const auto& port = branch ? y.ports[branch] : fork.ports[1];
+        EXPECT(near(fork.ports[path.to].pos, port.pos) && fork.ports[path.to].yaw == port.yaw);
+        const Id id = 3 + branch;
+        layout.objects.emplace(id, Object{id, "short", {origin.world(port.pos), port.yaw}});
+    }
+    Sandbox game, restored;
+    EXPECT(game.load(encodeLayout(layout, layout.network())));
+    EXPECT(game.network().links().size() == 4 && !game.togglePoints(1, 1));
+    for (int branch : {0, 1, 2}) {
+        EXPECT(game.layout().objects.at(1).branch == branch);
+        const auto bytes = game.save();
+        EXPECT(restored.load(bytes) && restored.save() == bytes);
+        const auto& graph = restored.network();
+        Cursor train{2, 0, 15, 1};
+        const double distance = fork.paths[branch].length + 10;
+        EXPECT(graph.advance(train, distance) && train.id == 3 + branch);
+        EXPECT(graph.advance(train, -distance) && train.id == 2 && std::abs(train.distance - 15) < 1e-6);
+        // A trailing train may enter from any arm, regardless of the selected exit.
+        for (int arm : {0, 1, 2}) {
+            Cursor returning{3 + arm, 0, 5, -1};
+            EXPECT(graph.advance(returning, 10) && returning.id == 1 && returning.path == arm);
+            EXPECT(graph.advance(returning, fork.paths[arm].length) && returning.id == 2);
+            EXPECT(returning.facing == -1 && std::abs(returning.distance - 15) < 1e-6);
+        }
+        EXPECT(game.operate(1));
+        game.undo();
+        EXPECT(game.save() == bytes);
+        game.undo(true);
+    }
+    EXPECT(game.layout().objects.at(1).branch == 0);
+    const auto before = game.save();
+    layout.objects.at(1).branch = 3;
+    EXPECT(!game.load(encodeLayout(layout, layout.network())) && game.save() == before);
+
+    for (int arm : {0, 1}) {
+        layout.objects.at(1) = Object{1, y.key, origin, arm};
+        const auto original = encodeLayout(layout, layout.network());
+        EXPECT(game.load(original) && game.network().links().size() == 3);
+        EXPECT(game.swapTurnout(1) && game.network().links().size() == 4);
+        const auto& upgraded = game.layout().objects.at(1);
+        EXPECT(upgraded.key == fork.key && upgraded.branch == arm + 1);
+        game.undo();
+        EXPECT(game.save() == original);
+    }
+    layout.objects.at(1) = Object{1, fork.key, origin, 2};
+    layout.objects.emplace(6, Object{6, "engine"});
+    layout.objects.at(6).at = {1, 2, 20, 1};
+    EXPECT(game.load(encodeLayout(layout, layout.network())));
+    EXPECT(!game.operate(1) && game.layout().objects.at(1).branch == 2);
+}
+
+void threeWayControls(const std::string& prefix) {
+    Sandbox game;
+    game.press("tab");
+    const std::string query = (prefix.empty() ? "" : "gray ") + std::string("three way");
+    for (char c : query) {
+        game.press(c == ' ' ? "space" : std::string(1, c));
+    }
+    game.press("enter");
+    EXPECT(game.preview().object.key == prefix + "fork.three");
+    game.press("escape");
+
+    // Grand Central's Y faces the small crossing at the end of the centre path.
+    const Pose origin{{300, 300, railRise}, -90};
+    Layout layout;
+    layout.objects.emplace(1, Object{1, prefix + "fork.y", origin});
+    layout.objects.emplace(2, Object{2, "crossing.compact", {origin.world({40, 0}), origin.yaw}});
+    EXPECT(game.load(encodeLayout(layout, layout.network())));
+    game.enterBuildView({origin.world({6, 0, 45}), -90, -89, 65});
+    EXPECT(game.focus().id == 1);
+    game.press("rmb");
+    game.press("3"); // Swap the existing Y without moving it
+    EXPECT(game.layout().get(1)->key == prefix + "fork.three");
+    EXPECT(game.network().links().size() == 1 && game.layout().get(1)->branch == 1);
+    game.press("rmb");
+    game.press("1"); // Route straight
+    EXPECT(game.layout().get(1)->branch == 0);
+    game.press("e");
+    game.press("e");
+    EXPECT(game.layout().get(1)->branch == 2);
+    game.press("rmb");
+    game.press("4"); // Build from the left, keep the train heading right
+    EXPECT(game.extend());
+    EXPECT(game.layout().get(3)->key == prefix + "short" && game.layout().get(1)->branch == 2);
+    EXPECT(game.network().links().size() == 2);
+}
+
 void teePoints(const std::string& key) {
     Layout layout;
     layout.objects.emplace(1, Object{1, key, {{250, 300}, 0}});
@@ -192,6 +294,8 @@ int main() {
         twoWayForks(prefix, -1);
         twoWayForks(prefix, 1);
         stationTurn(prefix);
+        threeWayFork(prefix);
+        threeWayControls(prefix);
         teePoints(prefix + "fork.t");
     }
     std::cout << "Fork and curve tests passed\n";

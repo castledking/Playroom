@@ -881,12 +881,21 @@ bool Sandbox::swapTurnout(Id id) {
     } else if (railFamily(old->key) == old->key && (profile == "left" || profile == "right")) {
         const auto key = grayTrack(old->key) ? "gray.fork.y" : "fork.y";
         best = propose({id, key, old->pose, int(profile == "right")}, true);
+    } else if (profile == "fork.y") {
+        const auto key = grayTrack(old->key) ? "gray.fork.three" : "fork.three";
+        best = propose({id, key, old->pose, old->branch + 1}, true);
     }
     if (!best.valid) {
         notice("No room for the switch");
         return false;
     }
-    return commit(best);
+    if (!commit(best)) {
+        return false;
+    }
+    if (isThreeWay(best.object.key)) {
+        notice(std::string("3-way fork fitted  /  Route ") + forkRoutes[best.object.branch]);
+    }
+    return true;
 }
 
 bool Sandbox::commit(Proposal placement) {
@@ -964,7 +973,8 @@ void Sandbox::selectPath(const Object& track, int index) {
     const bool across = (index == 0) != (railProfile(track.key) == "crossing");
     static const char* platforms[] = {"Platform 1", "Platform 2", "Upper track"};
     static const char* junction[] = {"Left curve", "Right curve", "Across junction"};
-    const std::string label = isTee(track.key)            ? junction[index]
+    const std::string label = isThreeWay(track.key)       ? forkRoutes[index]
+                              : isTee(track.key)          ? junction[index]
                               : track.key == "grand.hall" ? "Upper track"
                               : track.key == "tower"      ? (index == 0 ? "Upper across arch" : "Upper along arch")
                               : tunnelHill(track.key)     ? (index == 0 ? "Lower track" : "Upper track")

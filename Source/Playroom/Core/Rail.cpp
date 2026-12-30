@@ -8,7 +8,7 @@ constexpr const char* grayProfiles[]{"half",          "short",          "long", 
                                      "left",          "right",          "crossing",      "crossing.compact",
                                      "stop",          "curve.90",       "curve.long.45", "curve.long.90",
                                      "fork.left",     "fork.right",     "fork.t",        "fork.y",
-                                     "parallel.left", "parallel.right", "curve.tight.90"};
+                                     "parallel.left", "parallel.right", "curve.tight.90", "fork.three"};
 bool changedFamily(const std::string& key) {
     return key == "curve" || key == "left" || key == "right" || key == "hill.curve" || key == "incline.left" ||
            key == "incline.right" || key == "incline.mountain";
@@ -50,8 +50,12 @@ RailDef turnout(const std::string& key, double side, bool compact) {
                compact ? tightRadius : curveRadius);
     return result;
 }
-RailDef split(const std::string& key, bool tee) {
-    RailDef result{key, {{{}, 180}}, {}, 0};
+RailDef split(const std::string& key) {
+    const bool tee = isTee(key);
+    // The centre exit reaches a compact crossing one long straight away.
+    // Leave the Y's two outside socket poses and the shared lead unchanged.
+    RailDef result = isThreeWay(key) ? straight(key, longRun) : RailDef{key, {{{}, 180}}, {}};
+    result.switchPort = 0;
     for (double side : {-1., 1.}) {
         appendBend(result, side * (tee ? 90 : curveDegrees), 0, tee ? 0 : halfRun,
                    tee ? tightRadius : curveRadius);
@@ -270,8 +274,9 @@ std::map<std::string, RailDef>& registry() {
         add(turnout("right", 1, false));
         add(turnout("fork.left", -1, true));
         add(turnout("fork.right", 1, true));
-        add(split("fork.y", false));
-        add(split("fork.t", true));
+        add(split("fork.y"));
+        add(split("fork.three"));
+        add(split("fork.t"));
         add(parallelFork("parallel.left", -1));
         add(parallelFork("parallel.right", 1));
         RailDef crossing = straight("crossing", longRun);
@@ -351,7 +356,7 @@ bool registerRail(RailDef def) {
     if (!identifier(def.key) || def.key.starts_with("bin.") || builtInVehicle(def.key) || def.key == "support" ||
         def.key == "strut" || def.ports.empty() || def.ports.size() > 64 || def.paths.empty() ||
         def.paths.size() > 64 || def.switchPort < -1 || def.switchPort >= static_cast<int>(def.ports.size()) ||
-        (def.switchPort >= 0 && def.paths.size() != (isTee(def.key) ? 3 : 2)) ||
+        (def.switchPort >= 0 && def.paths.size() != (isTee(def.key) || isThreeWay(def.key) ? 3 : 2)) ||
         !(def.bufferLength >= 0 && def.bufferLength <= 100)) {
         return false;
     }
@@ -404,7 +409,8 @@ bool registerRail(RailDef def) {
         }
     }
     for (int i = 0; i < static_cast<int>(users.size()); ++i) {
-        if (users[i] != (def.switchPort == i || isTee(def.key) ? 2 : 1)) {
+        const int expected = isTee(def.key) ? 2 : def.switchPort == i ? int(def.paths.size()) : 1;
+        if (users[i] != expected) {
             return false;
         }
     }
@@ -784,7 +790,7 @@ std::optional<Cursor> Graph::nearest(Vec3 point, double radius) const {
                 nearestDistance = std::clamp(nearestDistance + (target - p.pos).dot(p.tangent), 0., path.length);
             }
             const double error = (path.sample(nearestDistance).pos - target).length();
-            // The two switch routes coincide throughout the lead. Honour the
+            // Switch routes coincide throughout the lead. Honour the
             // selected points there, but keep a trailing leg selectable.
             const bool shared =
                 result && result->id == id && node.def->switchPort >= 0 && std::abs(error - radius) < 1e-9;
