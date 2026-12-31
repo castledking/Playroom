@@ -7,6 +7,7 @@
 namespace {
 std::unique_ptr<play::Sandbox> game;
 std::unique_ptr<Renderer> renderer;
+play::Frame frame;
 } // namespace
 
 extern "C" {
@@ -32,6 +33,7 @@ EMSCRIPTEN_KEEPALIVE const char* pr_start(const uint8_t* bytes, int length) {
         game->enterBuildView({{513, 335, 125}, 101, -24, 86});
         game->notice("Grand Tour     /     B  walk     H  controls");
         renderer = std::make_unique<Renderer>(room);
+        frame = {};
         return nullptr;
     } catch (const std::exception& error) {
         emscripten_log(EM_LOG_ERROR, "%s", error.what());
@@ -42,7 +44,7 @@ EMSCRIPTEN_KEEPALIVE const char* pr_start(const uint8_t* bytes, int length) {
 EMSCRIPTEN_KEEPALIVE void pr_draw(double dt, int width, int height, double forward, double right, double up,
                                   int fast, int precise, int showHud) {
     game->tick(dt, {forward, right, up, bool(fast), bool(precise)});
-    auto frame = game->frame(double(width) / height);
+    game->updateFrame(frame, double(width) / height);
     if (!showHud) {
         frame.hud.clear();
     }

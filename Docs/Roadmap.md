@@ -1,9 +1,14 @@
 # Playroom roadmap
 
-## In development
+## Version 0.4.0 and Desktop Preview 4
+
+- Keep the static room between frames and update only moving vehicles, lights and placement previews. The Linux renderer caches shadows for stationary scenery. The previews skip drawing scenery outside the camera view.
+- The browser Grand Tour now has five trains. The small four-way is shared, so changing either approaching train’s speed can cause a stop.
+- Select part or all of a coupled train and pick it up together. Drive the cargo truck between railways with two floor ramps. The mountain climb, clock tower, paired struts and support platforms now work with modular heights.
+- The catalogue has six labelled straight lengths in both finishes, a support height filter and a separate jade desk lamp.
 
 - Tight, standard and outer bends, compact turnouts, parallel forks, a T junction, a Y switch and a three-way fork are available in both track finishes.
-- The Silver streamliner and coach can run across a train-activated Rainbow Bridge. Grand Central can release its original platform tracks or fit three independent lower lines. Its three yellow lamps are decorative.
+- The Silver streamliner and coach can run across a train-activated Rainbow Bridge. Grand Central has three open bays for independent lower tracks. Its three yellow lamps are decorative.
 - Trains slow on climbs and coast out of descents. Above 27 cm/s the bodies lean outward on turns while the wheels follow the track.
 - Track tests cover closure, all eight T settings, reverse running, the station switch swap, adjacent trains, platform separation, bridge lighting and save round trips.
 

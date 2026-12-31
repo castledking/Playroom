@@ -775,16 +775,19 @@ void Sandbox::animate(double seconds) {
     }
     // Advance the whole consist atomically. At an open end the train stays
     // together, including when a carriage leads while backing up.
-    std::map<Id, Id> next;
-    std::vector<Object*> rollingStock;
+    // Each vehicle is a collision target for every other train. Sample it
+    // once and update that position only when its whole train commits a move.
+    std::map<Id, TrainBody> bodies;
     double fastest = 0;
     for (auto& [id, o] : state.objects) {
-        if (o.parent) {
-            next[o.parent] = id;
-        }
         if (!o.stored && o.vehicle()) {
-            rollingStock.push_back(&o);
+            bodies.emplace(id, TrainBody{&o, engineFor(id), o.vehicleSample(graph)});
             fastest = std::max(fastest, std::abs(o.travelSpeed()));
+        }
+    }
+    for (const auto& [id, body] : bodies) {
+        if (body.vehicle->parent) {
+            bodies.at(body.vehicle->parent).next = id;
         }
     }
     // Limit distance per step so even a fast train can stop close to a
@@ -792,42 +795,42 @@ void Sandbox::animate(double seconds) {
     constexpr double maxStep = .75; // cm
     const int steps = std::max(1, int(std::ceil((fastest + gravity * seconds) * seconds / maxStep)));
     for (int i = 0; i < steps; ++i) {
-        advanceTrains(seconds / steps, rollingStock, next);
+        advanceTrains(seconds / steps, bodies);
     }
 }
 
-void Sandbox::advanceTrains(double seconds, const std::vector<Object*>& rollingStock, std::map<Id, Id>& next) {
+void Sandbox::advanceTrains(double seconds, std::map<Id, TrainBody>& bodies) {
     const double settle = std::exp(-seconds / .12);
     struct Move {
-        Object* vehicle;
+        TrainBody* body;
         Cursor at;
-        Sample before, after;
+        Sample after;
         double weight;
     };
     std::vector<Move> positions;
-    for (auto* car : rollingStock) {
+    for (auto& [id, body] : bodies) {
+        auto* car = body.vehicle;
         car->roll *= settle;
         if (std::abs(car->roll) < 1e-5) {
             car->roll = 0;
         }
     }
-    for (auto* car : rollingStock) {
-        if (!car->running) {
+    for (auto& [id, head] : bodies) {
+        Object& motor = *head.vehicle;
+        if (!motor.running) {
             continue;
         }
-        Object& motor = *car;
-        const Id id = motor.id;
         // Average the grade under the train, weighting the powered car more
         // heavily. The rear cars can still be climbing as the cab crests.
         positions.clear();
         double slope = 0, mass = 0;
-        for (Id k = id; k; k = next[k]) {
-            Object& vehicle = state.objects.at(k);
-            const auto here = graph.sample(vehicle.at);
+        for (Id k = id; k;) {
+            auto& body = bodies.at(k);
             const double weight = k == id ? 1.5 : 1.;
-            slope += weight * here.tangent.z;
+            slope += weight * body.sample.tangent.z;
             mass += weight;
-            positions.push_back({&vehicle, vehicle.at, here, {}, weight});
+            positions.push_back({&body, body.vehicle->at, {}, weight});
+            k = body.next;
         }
         // Sample gravity on both sides of the move to follow the eased
         // grade at a crest or foot without gaining energy each lap.
@@ -835,10 +838,10 @@ void Sandbox::advanceTrains(double seconds, const std::vector<Object*>& rollingS
         const double step = motor.travelSpeed() * seconds;
         bool ok = true, blocked = false;
         for (auto& move : positions) {
-            const Object& vehicle = *move.vehicle;
+            const Object& vehicle = *move.body->vehicle;
             // A reversal on the points must retrace the adjacent car's
             // occupied path even if the points face the other branch.
-            const Id ahead = step > 0 ? vehicle.parent : next[vehicle.id];
+            const Id ahead = step > 0 ? vehicle.parent : move.body->next;
             const Cursor* guide = ahead ? &state.objects.at(ahead).at : nullptr;
             if (!graph.advance(move.at, step, guide)) {
                 ok = false;
@@ -846,13 +849,13 @@ void Sandbox::advanceTrains(double seconds, const std::vector<Object*>& rollingS
             }
             // Kinematic buffer stop. A separated train can back away immediately.
             move.after = graph.sample(move.at);
-            for (const auto* other : rollingStock) {
-                if (other->id == vehicle.id || engineFor(other->id) == &motor) {
+            for (const auto& [otherId, other] : bodies) {
+                if (other.engine == &motor) {
                     continue;
                 }
-                const Sample there = other->vehicleSample(graph);
+                const auto& there = other.sample;
                 if (trainConflict(there, move.after) &&
-                    (there.pos - move.after.pos).length() < (there.pos - move.before.pos).length()) {
+                    (there.pos - move.after.pos).length() < (there.pos - move.body->sample.pos).length()) {
                     blocked = true;
                     ok = false;
                     break;
@@ -865,10 +868,11 @@ void Sandbox::advanceTrains(double seconds, const std::vector<Object*>& rollingS
         if (ok) {
             double endSlope = 0;
             for (const auto& move : positions) {
-                move.vehicle->at = move.at;
+                move.body->vehicle->at = move.at;
                 endSlope += move.weight * move.after.tangent.z;
-                move.vehicle->roll +=
-                    (1 - settle) * turnLean(move.before.tangent, move.after.tangent, step / seconds, seconds);
+                move.body->vehicle->roll +=
+                    (1 - settle) * turnLean(move.body->sample.tangent, move.after.tangent, step / seconds, seconds);
+                move.body->sample = move.after;
             }
             accelerate(motor, endSlope / mass, seconds * .5);
         } else {
@@ -919,7 +923,10 @@ void Sandbox::tick(double seconds, Motion motion) {
         return;
     }
     while (seconds > 0) {
-        const double dt = std::min(seconds, 1. / 60.);
+        // Unreal supplies float frame times. Fold a rounding remainder into
+        // the final step instead of simulating every train again for a nanosecond.
+        constexpr double step = 1. / 60.;
+        const double dt = seconds <= step + 1e-7 ? seconds : step;
         if (driving()) {
             driveTruck(dt, motion);
         } else if (!watch) {
@@ -935,23 +942,49 @@ void Sandbox::tick(double seconds, Motion motion) {
 
 Frame Sandbox::frame(double aspect) const {
     Frame out;
+    updateFrame(out, aspect);
+    return out;
+}
+
+void Sandbox::updateFrame(Frame& out, double aspect) const {
     out.camera = camera();
-    out.revision = revision;
-    out.parts.push_back({0, {}, &room.shell});
-    out.parts.push_back({-1, {room.hinge, doorYaw}, &room.door, 0, true, true});
-    std::set<Id> litBridges;
-    for (const auto& [id, o] : state.objects) {
-        if (!o.stored && id != ghost.object.id && !lifted(id)) {
-            out.parts.push_back(part(o));
-            // Trigger on either an engine or a coach, once per occupied deck.
-            // The static railway and its shadow map need no revision on entry or exit.
-            if (o.vehicle()) {
-                const Object* track = state.get(o.at.id);
-                if (track && mouldKey(track->key) == "bridge.rainbow" && track->id != ghost.object.id &&
-                    !lifted(track->id) && litBridges.insert(track->id).second) {
-                    out.parts.push_back({Part::lightOverlay, track->pose, &rainbowLights(), 0, true, true});
+    out.hud.clear();
+    out.controls.clear();
+    // Rebuild static geometry on edits only. A big layout can have thousands
+    // of supports and track pieces, but just a few dozen rolling vehicles.
+    if (out.revision != revision || out.placedCount < 2 || out.parts.size() < out.placedCount ||
+        out.parts.front().shapes != &room.shell) {
+        out.revision = revision;
+        out.parts.clear();
+        out.vehicles.clear();
+        out.parts.reserve(state.objects.size() + 2);
+        out.parts.push_back({0, {}, &room.shell});
+        out.parts.push_back({-1, {room.hinge, doorYaw}, &room.door, 0, true, true});
+        for (const auto& [id, o] : state.objects) {
+            if (!o.stored && id != ghost.object.id && !lifted(id)) {
+                if (o.vehicle()) {
+                    out.vehicles.push_back(out.parts.size());
                 }
+                out.parts.push_back(part(o));
             }
+        }
+        out.placedCount = out.parts.size();
+    } else {
+        out.parts.resize(out.placedCount);
+        out.parts[1].pose.yaw = doorYaw;
+        for (size_t index : out.vehicles) {
+            auto& entry = out.parts[index];
+            entry = part(state.objects.at(entry.id));
+        }
+    }
+    // One light per occupied deck, even when both an engine and coach are on it.
+    std::set<Id> litBridges;
+    for (size_t index : out.vehicles) {
+        const auto& o = state.objects.at(out.parts[index].id);
+        const Object* track = state.get(o.at.id);
+        if (track && mouldKey(track->key) == "bridge.rainbow" && track->id != ghost.object.id &&
+            !lifted(track->id) && litBridges.insert(track->id).second) {
+            out.parts.push_back({Part::lightOverlay, track->pose, &rainbowLights(), 0, true, true});
         }
     }
     drawGuides(out);
@@ -980,6 +1013,5 @@ Frame Sandbox::frame(double aspect) const {
     const double ratio = std::isfinite(aspect) && aspect > 0 ? aspect : 16. / 9;
     const double scale = hudScale(ratio, 1.);
     hud(out, ratio / scale, 1. / scale);
-    return out;
 }
 } // namespace play

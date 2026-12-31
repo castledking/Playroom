@@ -1,4 +1,4 @@
-PLAYROOM 0.3.0  /  Desktop Preview 3
+PLAYROOM 0.4.0  /  Desktop Preview 4
 
 Extract the whole ZIP. Open PlayroomPreview on Windows or PlayroomPreview.app on Mac.
 This playtest uses the shared Playroom sandbox and a lightweight OpenGL renderer.
@@ -17,6 +17,9 @@ select the connected line with its supports and trains. Press E to move it,
 Q or R to rotate, then click to place. Esc cancels and Ctrl+Z undoes the move.
 Press X with an incline in hand to descend. F repeats the descent.
 Press B for the build camera. Use Space to rise and C to descend.
+
+Press M on the cargo truck to drive it. Use a floor ramp to leave or join
+the rails, T for automatic rail travel and Esc to park.
 
 Layout files are separate from the Unreal edition. They live in
 %APPDATA%\Playroom\PlayroomPreview on Windows and

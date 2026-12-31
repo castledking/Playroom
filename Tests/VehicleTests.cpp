@@ -66,6 +66,37 @@ Layout parallelLines() {
     return layout;
 }
 
+void distantMotion() {
+    auto line = parallelLines();
+    line.objects.at(10).speed = 12;
+    line.objects.at(12).parent = 10;
+    line.objects.at(13).parent = 12;
+    Sandbox game;
+    seed(game, line);
+    game.enterBuildView({{680, 300, 80}, 180, -10});
+    EXPECT(game.operate(10));
+    Frame frame;
+    double elapsed = 0;
+    // Alternating render times, including the float deltas sent by Unreal.
+    // All the cars cross a joint. Check every pose, even at subpixel speeds.
+    for (int i = 0; i < 300; ++i) {
+        const double dt = i % 3 == 0 ? 1.f / 60 : i % 3 == 1 ? 1.f / 120 : 1.f / 40;
+        elapsed += dt;
+        game.tick(dt);
+        game.updateFrame(frame, 16. / 9);
+        EXPECT(close(vehiclePart(frame, 10).pose.pos.x, 248 + 12 * elapsed));
+        EXPECT(close(vehiclePart(frame, 12).pose.pos.x, 232 + 12 * elapsed));
+        EXPECT(close(vehiclePart(frame, 13).pose.pos.x, 216 + 12 * elapsed));
+    }
+    EXPECT(game.store(11));
+    game.updateFrame(frame, 1);
+    EXPECT(frame.vehicles.size() == 3);
+    game.undo();
+    game.updateFrame(frame, 1);
+    EXPECT(frame.vehicles.size() == 4);
+    EXPECT(close(vehiclePart(frame, 11).pose.pos.y, 400));
+}
+
 void longDescent() {
     Layout layout;
     layout.objects.emplace(1, Object{1, "long", {{140, 300, 0}, 0}});
@@ -798,8 +829,9 @@ void rainbowPassage() {
     EXPECT(game.operate(4));
     const auto revision = game.frame(1).revision;
     bool both = false, coachOnly = false;
+    Frame frame;
     for (int i = 0; i < 204; ++i) {
-        const auto frame = game.frame(1);
+        game.updateFrame(frame, 1);
         const bool engine = object(game, 4).at.id == 2, coach = object(game, 5).at.id == 2;
         const auto count = std::count_if(frame.parts.begin(), frame.parts.end(), [](const Part& part) {
             return part.id == Part::lightOverlay && part.moving && part.shapes == &rainbowLights();
@@ -830,6 +862,7 @@ void bufferClearance() {
 } // namespace
 
 int main() {
+    distantMotion();
     multipleTrains();
     longDescent();
     detachmentAndStorage();

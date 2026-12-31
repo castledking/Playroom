@@ -257,7 +257,10 @@ void UPlayroomScene::Present(const play::Frame& Frame)
         {
             Group = NewObject<UInstancedStaticMeshComponent>(GetOwner());
             Group->SetupAttachment(this);
-            Group->SetMobility(EComponentMobility::Movable);
+            // Fixed track and support batches can use cached point-light
+            // shadows. Rebuilding their render state on edits invalidates the
+            // cache. Only the train, door and preview batches move every frame.
+            Group->SetMobility((Key & MovingBit) ? EComponentMobility::Movable : EComponentMobility::Stationary);
             Group->SetStaticMesh(Primitives[(Key & AuthoredBit) ? (Key & 0xffffffu) : ((Key >> 24) & 3)]);
             Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Group->SetCanEverAffectNavigation(false);

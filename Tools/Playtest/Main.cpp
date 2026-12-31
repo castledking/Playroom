@@ -296,8 +296,9 @@ struct Session {
         }
     }
 
-    play::Frame frame(double aspect) const {
-        auto result = sandbox.frame(aspect);
+    play::Frame result;
+    const play::Frame& frame(double aspect) {
+        sandbox.updateFrame(result, aspect);
         if (menu.title() && menu.tourAvailable) {
             result.camera = {{65, 122, 109}, 26, -20, 84};
         }

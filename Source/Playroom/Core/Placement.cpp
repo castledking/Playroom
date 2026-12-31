@@ -209,7 +209,7 @@ bool overlapsSolid(Pose a, const Shapes& first, Pose b, const Shapes& second) {
 
 Hit Sandbox::trace(Vec3 start, Vec3 direction, Id skip, bool surface, bool ignoreStruts) const {
     Hit best;
-    auto test = [&](Id id, Pose pose, const Shapes& body, const Bounds* limit = nullptr,
+    auto test = [&](Id id, Pose pose, const auto& geometry, const Bounds* limit = nullptr,
                     double pitch = 0, double roll = 0) {
         const Vec3 p = untilt(pose.local(start), pitch, 0);
         const Vec3 d = untilt(direction.rotated(-pose.yaw), pitch, 0);
@@ -219,7 +219,7 @@ Hit Sandbox::trace(Vec3 start, Vec3 direction, Id skip, bool surface, bool ignor
         }
         const Vec3 tiltedP = untilt(p, 0, roll);
         const Vec3 tiltedD = untilt(d, 0, roll);
-        for (const auto& s : body) {
+        for (const auto& s : geometry()) {
             if (!s.solid && !s.traceOnly && (id == 0 || surface)) {
                 continue;
             }
@@ -232,14 +232,14 @@ Hit Sandbox::trace(Vec3 start, Vec3 direction, Id skip, bool surface, bool ignor
             }
         }
     };
-    test(0, {}, room.shell);
-    test(-1, {room.hinge, doorYaw}, room.door);
+    test(0, {}, [&]() -> const Shapes& { return room.shell; });
+    test(-1, {room.hinge, doorYaw}, [&]() -> const Shapes& { return room.door; });
     for (const auto& [id, o] : state.objects) {
         if (o.stored || id == skip || lifted(id) || (surface && (o.rail() || o.vehicle())) || (ignoreStruts && o.strut())) {
             continue;
         }
-        const auto model = part(o);
-        test(id, model.pose, *model.shapes, &bounds.at(o.key), model.pitch, model.roll);
+        const auto model = o.vehicle() ? part(o) : Part{id, o.pose};
+        test(id, model.pose, [&]() -> const Shapes& { return shapes(o); }, &bounds.at(o.key), model.pitch, model.roll);
     }
     return best;
 }

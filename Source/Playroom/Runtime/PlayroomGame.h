@@ -76,6 +76,8 @@ private:
     UPROPERTY(Transient) TObjectPtr<UInputMappingContext> Controls;
     TUniquePtr<play::Sandbox> Session;
     play::Frame LastFrame;
+    TOptional<float> ForegroundLimit;
+    void UpdateFrameLimit(bool bFocused);
     play::GameMenu Menu;
     play::Autosave Recovery;
     std::vector<uint8_t> InitialLayout;

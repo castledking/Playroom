@@ -12,6 +12,7 @@ namespace {
     X(glBindBuffer, PFNGLBINDBUFFERPROC)                                                                          \
     X(glBindFramebuffer, PFNGLBINDFRAMEBUFFERPROC)                                                                \
     X(glBindVertexArray, PFNGLBINDVERTEXARRAYPROC)                                                                \
+    X(glBlitFramebuffer, PFNGLBLITFRAMEBUFFERPROC)                                                                \
     X(glBufferData, PFNGLBUFFERDATAPROC)                                                                          \
     X(glCheckFramebufferStatus, PFNGLCHECKFRAMEBUFFERSTATUSPROC)                                                  \
     X(glCompileShader, PFNGLCOMPILESHADERPROC)                                                                    \

@@ -13,7 +13,7 @@ struct FPlayroomSurvey
 private:
     struct FView
     {
-        const TCHAR* Name;
+        FString Name;
         play::Camera Camera;
         bool bOpenDoor = false;
         bool bCutaway = false;
@@ -24,5 +24,5 @@ private:
     double Width = 0, Depth = 0;
     int32 Index = 0, Frames = 0;
     double Started = 0;
-    bool bRequested = false, bMotion = false;
+    bool bRequested = false, bMotion = false, bDistant = false;
 };

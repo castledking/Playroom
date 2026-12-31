@@ -108,6 +108,8 @@ class Sandbox {
     void look(double yawDelta, double pitchDelta);
     void press(const std::string& key, bool ctrl = false, bool shift = false);
     Frame frame(double aspect) const;
+    // Supply the previous frame from this same sandbox to reuse the room and railway.
+    void updateFrame(Frame& out, double aspect) const;
     Camera camera() const;
     void enterBuildView(Camera eye) {
         if (!fly) {
@@ -250,7 +252,13 @@ class Sandbox {
     void movePlayer(double seconds, Motion motion);
     bool canStand(Vec3 base, double height, double angle) const;
     void animate(double seconds);
-    void advanceTrains(double seconds, const std::vector<Object*>& rollingStock, std::map<Id, Id>& next);
+    struct TrainBody {
+        Object* vehicle;
+        Object* engine;
+        Sample sample;
+        Id next = 0;
+    };
+    void advanceTrains(double seconds, std::map<Id, TrainBody>& bodies);
     bool fitsRoom(const Object& candidate) const;
     bool intersects(const Object& candidate) const;
     std::optional<Pose> strutTarget(Id skip, std::optional<Pose>& joint) const;

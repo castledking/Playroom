@@ -67,6 +67,7 @@ Basis orientation(double yaw, double pitch, double roll = 0) {
 struct Point {
     float x, y, z;
     Point(Vec3 p) : x(p.x), y(p.y), z(p.z) {}
+    Vec3 vec() const { return {x, y, z}; }
 };
 Point rgb(unsigned value) {
     return Vec3{(value >> 16) / 255., ((value >> 8) & 255) / 255., (value & 255) / 255.};
@@ -178,18 +179,91 @@ struct Instance {
     Point center, x, y, z, color;
     float material;
 };
+struct Frustum {
+    Vec3 eye;
+    std::array<Vec3, 4> planes;
+    Frustum(Vec3 eye, Basis view, double fx, double fy)
+        : eye(eye), planes{(view.x + view.y * fx).unit(), (view.x - view.y * fx).unit(),
+                           (view.x + view.z * fy).unit(), (view.x - view.z * fy).unit()} {}
+    bool intersects(Vec3 center, double radius) const {
+        const Vec3 p = center - eye;
+        for (auto n : planes) {
+            if (p.dot(n) < -radius) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
 struct Batch {
     std::vector<Instance> items;
+    struct Span {
+        Vec3 center;
+        double radius;
+        size_t end;
+        bool visible;
+    };
+    std::vector<Span> spans;
+    GLsizei count = 0;
     GLuint buffer = 0;
     void upload() {
-        if (items.empty()) {
+        spans.clear();
+        upload(items);
+    }
+    void upload(const std::vector<Instance>& visible) {
+        count = static_cast<GLsizei>(visible.size());
+        if (!count) {
             return;
         }
         if (!buffer) {
             glGenBuffers(1, &buffer);
         }
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
-        glBufferData(GL_ARRAY_BUFFER, items.size() * sizeof(Instance), items.data(), GL_DYNAMIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, visible.size() * sizeof(Instance), visible.data(), GL_DYNAMIC_DRAW);
+    }
+    // Cluster adjacent instances within roughly one straight of each other.
+    // Each span has one conservative bounding sphere. Tracks are unscaled,
+    // while the three orthogonal axes give the half-extents of each primitive.
+    void buildSpans(double mouldRadius) {
+        for (size_t i = 0; i < items.size(); ++i) {
+            const auto& item = items[i];
+            const Vec3 center = item.center.vec();
+            double radius = mouldRadius;
+            if (!mouldRadius) {
+                const auto x = item.x.vec(), y = item.y.vec(), z = item.z.vec();
+                radius = std::sqrt(x.dot(x) + y.dot(y) + z.dot(z));
+            }
+            const double offset = spans.empty() ? 0 : (spans.back().center - center).length();
+            if (spans.empty() || offset > metric::straight) {
+                spans.push_back({center, radius, i + 1, true});
+            } else {
+                spans.back().radius = std::max(spans.back().radius, offset + radius);
+                spans.back().end = i + 1;
+            }
+        }
+    }
+    void filter(const Frustum& view, double mouldRadius, std::vector<Instance>& scratch) {
+        if (spans.empty()) {
+            buildSpans(mouldRadius);
+        }
+        bool changed = false;
+        for (auto& span : spans) {
+            const bool visible = view.intersects(span.center, span.radius + .1);
+            changed |= visible != span.visible;
+            span.visible = visible;
+        }
+        if (!changed) {
+            return;
+        }
+        scratch.clear();
+        size_t begin = 0;
+        for (const auto& span : spans) {
+            if (span.visible) {
+                scratch.insert(scratch.end(), items.begin() + begin, items.begin() + span.end);
+            }
+            begin = span.end;
+        }
+        upload(scratch);
     }
     ~Batch() { glDeleteBuffers(1, &buffer); }
 };
@@ -261,8 +335,15 @@ struct Mesh {
     GLuint vao = 0, vertices = 0, indices = 0;
     mutable GLuint instanceBuffer = 0;
     GLsizei count = 0;
+    double radius = 0;
     void init(const Geometry& data) {
         count = data.indices.size();
+        double radiusSquared = 0;
+        for (const auto& vertex : data.vertices) {
+            const auto p = vertex.p.vec();
+            radiusSquared = std::max(radiusSquared, p.dot(p));
+        }
+        radius = std::sqrt(radiusSquared);
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
         glGenBuffers(1, &vertices);
@@ -276,7 +357,7 @@ struct Mesh {
         attribute(7, 3, sizeof(Vertex), 2 * sizeof(Point));
     }
     void draw(const Batch& batch) const {
-        if (batch.items.empty()) {
+        if (!batch.count) {
             return;
         }
         glBindVertexArray(vao);
@@ -289,7 +370,7 @@ struct Mesh {
                 attribute(i + 2, i == 4 ? 4 : 3, sizeof(Instance), i * sizeof(Point), true);
             }
         }
-        glDrawElementsInstanced(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr, batch.items.size());
+        glDrawElementsInstanced(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr, batch.count);
     }
     ~Mesh() {
         glDeleteVertexArrays(1, &vao);
@@ -499,6 +580,8 @@ struct Renderer::Impl {
     Batch shades;
     TrackCache trackCache;
     Group stationary, moving, ghost;
+    std::vector<Instance> scratch;
+    std::array<double, 8> lastView{};
     unsigned revision = ~0u;
     bool valid = true;
     std::vector<Vec3> lampLights;
@@ -509,9 +592,7 @@ struct Renderer::Impl {
     GLuint depth = program(shaders::scene, shaders::depth);
     GLuint hud = program(shaders::hud, shaders::ink);
     GLuint map, fbo, quad;
-#ifdef __EMSCRIPTEN__
     GLuint stationaryMap, stationaryFbo;
-#endif
     explicit Impl(const Room& room) {
         // Both passes must use the same world bounds for the sun's shadow map.
         auto dimensions = [&](GLuint pipeline) {
@@ -537,9 +618,7 @@ struct Renderer::Impl {
         }
         shade.init(lampShade());
         glGenVertexArrays(1, &quad);
-#ifdef __EMSCRIPTEN__
         initShadowMap(stationaryMap, stationaryFbo);
-#endif
         initShadowMap(map, fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -574,10 +653,8 @@ struct Renderer::Impl {
         }
         glDeleteTextures(1, &map);
         glDeleteFramebuffers(1, &fbo);
-#ifdef __EMSCRIPTEN__
         glDeleteTextures(1, &stationaryMap);
         glDeleteFramebuffers(1, &stationaryFbo);
-#endif
         glDeleteVertexArrays(1, &quad);
         for (auto pipeline : {scene, depth, hud}) {
             glDeleteProgram(pipeline);
@@ -640,7 +717,6 @@ struct Renderer::Impl {
         glViewport(0, 0, resolution, resolution);
         glUseProgram(depth);
         glUniform1i(glGetUniformLocation(depth, "depthOnly"), 1);
-#ifdef __EMSCRIPTEN__
         // The sun and room stay fixed when the camera moves. Reuse their
         // depth and only rasterize the trains and door between layout edits.
         if (dirty) {
@@ -652,11 +728,6 @@ struct Renderer::Impl {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
         glBlitFramebuffer(0, 0, resolution, resolution, 0, 0, resolution, resolution, GL_DEPTH_BUFFER_BIT,
                           GL_NEAREST);
-#else
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glClear(GL_DEPTH_BUFFER_BIT);
-        stationary.draw(meshes);
-#endif
         moving.draw(meshes);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, w, h);
@@ -669,6 +740,20 @@ struct Renderer::Impl {
         const auto view = orientation(camera.yaw, camera.pitch, camera.roll);
         const Point columns[] = {view.x, view.y, view.z};
         const float focal = 1. / std::tan(rad(camera.fov * .5));
+        // Cull only after caching shadows for the entire room. Offscreen
+        // bridges still cast their shadows across the train's route.
+        const std::array<double, 8> currentView{camera.pos.x, camera.pos.y, camera.pos.z, camera.yaw,
+                                                camera.pitch, camera.roll,  focal,        focal * w / h};
+        if (dirty || lastView != currentView) {
+            lastView = currentView;
+            const Frustum frustum(camera.pos, view, focal, focal * w / h);
+            for (auto& batch : stationary.primitives) {
+                batch.filter(frustum, 0, scratch);
+            }
+            for (auto& [surface, batch] : stationary.tracks) {
+                batch.filter(frustum, surface->radius, scratch);
+            }
+        }
         glUniformMatrix3fv(glGetUniformLocation(scene, "view"), 1, false, &columns[0].x);
         // Every lamp has a glowing shade. Limit per-pixel light spill to
         // the closest fixtures to keep large WebGL layouts interactive.

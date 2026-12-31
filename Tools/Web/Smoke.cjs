@@ -60,7 +60,7 @@ async function check(browser) {
     await page.locator("#play").click();
     await page.waitForFunction(() => document.pointerLockElement === canvas);
     await waitLabel("Build camera");
-    await waitLabel("Long straight");
+    await waitLabel("Extra-long straight");
     await key("Delete");
     await waitLabel("Returned to storage");
     await key("Control+z");
@@ -96,12 +96,12 @@ async function check(browser) {
     await page.locator("#restart").click();
     await Promise.all([page.waitForEvent("load"), page.locator("#reset").click()]);
     await page.locator("#play").click();
-    await waitLabel("Long straight");
+    await waitLabel("Extra-long straight");
     await key("Control+z");
     await waitLabel("Nothing to undo");
-    // Aim at the parked steam locomotive on the raised crossing to the right.
+    // Aim at the parked express on the short line beyond the city.
     await page.evaluate(() => canvas.dispatchEvent(new MouseEvent("mousemove", {
-        movementX: 359, movementY: 76
+        movementX: -260, movementY: -81
     })));
     await waitLabel("Stopped");
     await key("v");
@@ -109,13 +109,15 @@ async function check(browser) {
     await key("v");
     await waitLabel("In the cab");
     await key("x");
+    await waitLabel("Reverse");
+    await key("x");
     await waitLabel("Forward");
     await key("t");
     await waitLabel("Running");
     await key("=");
-    await waitLabel("77 cm/s");
+    await waitLabel("32 cm/s");
     await key("t");
-    await waitLabel("Stopped  ·  77 cm/s");
+    await waitLabel("Stopped  ·  32 cm/s");
     await checkStorage();
     assert.deepEqual(errors, []);
     console.log("Passed web tour, controls, edit history, catalogue, pause, reset and storage checks.");

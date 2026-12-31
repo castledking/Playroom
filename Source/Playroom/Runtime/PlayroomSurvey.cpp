@@ -7,6 +7,17 @@
 // Reference camera positions for the layout produced by MakeGrandTour.
 FPlayroomSurvey::FPlayroomSurvey() : Prefix(TEXT("RailFit"))
 {
+    // Capture consecutive frames after exposure and temporal history settle.
+    // Use -UseFixedTimeStep -fps=60 to compare subpixel motion across runs.
+    if (FParse::Param(FCommandLine::Get(), TEXT("PlayroomDistantMotionSurvey")))
+    {
+        bDistant = true;
+        for (int32 Frame = 0; Frame < 32; ++Frame)
+        {
+            Views.Add({FString::Printf(TEXT("Distant%02d"), Frame), {{90, 310, 100}, 0, -9, 86}});
+        }
+        return;
+    }
     // Compare the same moving train at fixed frame counts. Run Grand Tour
     // with -PlayroomRailSurvey=<slot> -PlayroomMotionSurvey -UseFixedTimeStep -fps=60.
     if (FParse::Param(FCommandLine::Get(), TEXT("PlayroomMotionSurvey")))
@@ -116,10 +127,12 @@ void FPlayroomSurvey::Update(play::Frame& Frame, play::Sandbox& Session, UCamera
         ++Frame.revision;
     }
     // Allow the door, exposure and temporal history to settle after each cut.
-    if (!bRequested && (bMotion ? Frames >= (Index == 0 ? 80 : 32) :
-                        Frames > 35 && FPlatformTime::Seconds() - Started > 2.5))
+    const bool bReady = bDistant ? (Index > 0 || Frames >= 60) :
+                        bMotion ? Frames >= (Index == 0 ? 80 : 32) :
+                        Frames > 35 && FPlatformTime::Seconds() - Started > 2.5;
+    if (!bRequested && bReady)
     {
-        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%s.png"), Prefix, Shot.Name), false, false);
+        FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("%s%s.png"), Prefix, *Shot.Name), false, false);
         bRequested = true;
     }
 }

@@ -17,6 +17,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Misc/CommandLine.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Kismet/KismetSystemLibrary.h"
 
@@ -219,6 +220,7 @@ void APlayroomPawn::BeginPlay()
 
 void APlayroomPawn::EndPlay(const EEndPlayReason::Type Reason)
 {
+    UpdateFrameLimit(true);
     CaptureAutosave();
     if (APlayerController* PC = Cast<APlayerController>(GetController()))
     {
@@ -458,12 +460,44 @@ void APlayroomPawn::MenuPointer(bool bClick)
     }
 }
 
+void APlayroomPawn::UpdateFrameLimit(bool bFocused)
+{
+    // An unfocused copy can otherwise fill the GPU rendering its title
+    // railway. Keep the simulation running and restore the player's cap.
+    constexpr float BackgroundLimit = 15.f;
+    if (!GEngine)
+    {
+        return;
+    }
+    if (!bFocused && !ForegroundLimit.IsSet())
+    {
+        const float Limit = GEngine->GetMaxFPS();
+        if (Limit <= 0 || Limit > BackgroundLimit)
+        {
+            ForegroundLimit = Limit;
+            GEngine->SetMaxFPS(BackgroundLimit);
+        }
+    }
+    else if (bFocused && ForegroundLimit.IsSet())
+    {
+        if (GEngine->GetMaxFPS() == BackgroundLimit)
+        {
+            GEngine->SetMaxFPS(ForegroundLimit.GetValue());
+        }
+        ForegroundLimit.Reset();
+    }
+}
+
 void APlayroomPawn::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if (!Session)
     {
         return;
+    }
+    if (!GIsEditor && !Survey && !FApp::IsUnattended())
+    {
+        UpdateFrameLimit(FApp::HasFocus());
     }
     // Suppress both axes of the recapture sample, even if the first
     // physical motion comes several frames after the menu closed.
@@ -493,7 +527,7 @@ void APlayroomPawn::UpdateScene()
         PC->GetViewportSize(W, H);
     }
     const double Aspect = H > 0 && W > 0 ? double(W) / H : 16. / 9;
-    LastFrame = Session->frame(Aspect);
+    Session->updateFrame(LastFrame, Aspect);
     if (Menu.title() && Menu.tourAvailable)
     {
         // Frame the running railway to the right of the title panel.

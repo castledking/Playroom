@@ -51,6 +51,10 @@ struct Frame {
     std::vector<Part> parts;
     std::vector<Ink> hud;
     std::vector<HitRegion> controls;
+    // Reused by Sandbox::updateFrame. Guides, lit bridges and ghosts follow
+    // the placed parts and can change independently on every draw.
+    size_t placedCount = 0;
+    std::vector<size_t> vehicles;
     unsigned revision = 0; // increments when static room/track/furniture change
 };
 struct Motion {

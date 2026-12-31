@@ -1,6 +1,6 @@
 # Playroom
 
-**Version 0.3.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a three-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
+**Version 0.4.0** · A first-person toy railway sandbox built with Unreal Engine 5.9. Build a loop on the floor, run trains through a three-level clock tower, or ride along in the cab. The room and toys use original placeholder models and provisional dimensions.
 
 ![Grand Tour R40 with trains on the upper and lower circuits](Docs/Screenshots/RailFitOverview.png)
 
@@ -11,7 +11,7 @@
 ### Browser Grand Tour
 
 [Play Grand Tour in your browser](https://castled.codes/playroom/) with a keyboard, mouse and WebGL 2.
-The web preview opens above the city with four trains running. **WASD** moves the camera, **Space / C**
+The web preview opens above the city with five trains running. **WASD** moves the camera, **Space / C**
 changes height and **B** switches to walking. Aim at a train and press **V** to ride. Use **Tab** for
 toys, **H** for controls and **Esc** to cancel or pause.
 
@@ -21,14 +21,14 @@ layout from the downloadable Grand Tour.
 
 ### Linux release
 
-Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/download/v0.3.0/Playroom-Linux.AppImage)**. From the download directory, make it executable and launch it.
+Download **[Playroom-Linux.AppImage](https://github.com/castledking/Playroom/releases/download/v0.4.0/Playroom-Linux.AppImage)**. From the download directory, make it executable and launch it.
 
 ```sh
 chmod +x Playroom-Linux.AppImage
 ./Playroom-Linux.AppImage
 ```
 
-The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **[Playroom-Linux.tar.gz](https://github.com/castledking/Playroom/releases/download/v0.3.0/Playroom-Linux.tar.gz)** and keep the extracted files together.
+The standalone game does not need the Unreal Editor. If you prefer an unpacked build, download **[Playroom-Linux.tar.gz](https://github.com/castledking/Playroom/releases/download/v0.4.0/Playroom-Linux.tar.gz)** and keep the extracted files together.
 
 ```sh
 tar -xzf Playroom-Linux.tar.gz
@@ -37,10 +37,10 @@ tar -xzf Playroom-Linux.tar.gz
 
 ### Windows and macOS previews
 
-Download [Desktop Preview 3](https://github.com/castledking/Playroom/releases/tag/v0.3.0) for your platform. Extract the entire ZIP and keep the folder together.
+Download [Desktop Preview 4](https://github.com/castledking/Playroom/releases/tag/v0.4.0) for your platform. Extract the entire ZIP and keep the folder together.
 
-- [Windows x64](https://github.com/castledking/Playroom/releases/download/v0.3.0/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
-- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/v0.3.0/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
+- [Windows x64](https://github.com/castledking/Playroom/releases/download/v0.4.0/PlayroomPreview-Windows-x64.zip) — open **PlayroomPreview.exe**.
+- [macOS 13 or newer, Apple silicon and Intel](https://github.com/castledking/Playroom/releases/download/v0.4.0/PlayroomPreview-Mac-universal.zip) — open **PlayroomPreview.app**.
 
 These previews use the same C++ sandbox, Grand Tour, City Express, menus and train controls with a simpler OpenGL renderer. They save to their own slots. The Windows executable is unsigned and the Mac app has an ad hoc signature without notarization. See the [packaging guide](Packaging/README.md#github-actions) for build and verification details and the [roadmap](Docs/Roadmap.md) for platform coverage.
 

@@ -32,8 +32,8 @@ elseif(APPLE)
         MACOSX_BUNDLE_ICON_FILE Playroom.icns
         MACOSX_BUNDLE_BUNDLE_NAME "Playroom Preview"
         MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.castledking.PlayroomPreview"
-        MACOSX_BUNDLE_BUNDLE_VERSION "3"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.3.0")
+        MACOSX_BUNDLE_BUNDLE_VERSION "4"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.4.0")
 endif()
 
 # Keep the example beside the executable (in Resources on Mac). Build it

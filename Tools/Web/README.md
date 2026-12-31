@@ -42,12 +42,12 @@ WebP copy of [the Unreal screenshot](../../Docs/Screenshots/RailFitGrandCentral.
 
 Build the native exporter with a host compiler in a separate build directory. Use a copy of a manual
 Unreal save. The optional trailing numbers are IDs of additional engines to start in the exported
-room only. Engine 656 is specific to the current showcase. Recheck the IDs when changing layouts.
+room only. The 0.4.0 tour starts five trains. Its steam locomotive runs at 65 cm/s to clear the shared crossing before the silver train arrives. Recheck the timing when changing layouts.
 
 ```sh
 cmake -S . -B build-web/native -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-web/native --target MakeGrandTourWeb
-build-web/native/MakeGrandTourWeb path/to/copied-room.sav build-web/candidate.bin 656
+build-web/native/MakeGrandTourWeb path/to/copied-room.sav build-web/candidate.bin
 build-web/native/MakeGrandTourWeb build-web/candidate.bin
 ```
 
