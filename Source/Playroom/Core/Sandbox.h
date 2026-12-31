@@ -55,7 +55,7 @@ struct Object {
 };
 
 inline Pose summitPose(const Object& mountain) {
-    return {mountain.pose.world({0, 0, summitHeight(mountain.key)}), mountain.pose.yaw};
+    return {mountain.pose.world(summitOffset(mountain.key)), mountain.pose.yaw};
 }
 
 struct Layout {
@@ -225,7 +225,7 @@ class Sandbox {
     std::vector<Option> options;
     bool holding() const { return !ghost.object.key.empty(); }
     Object* active(Id id);
-    bool hasSummit(Vec3 crest) const;
+    const Object* summitAt(Vec3 crest) const;
     const Shapes& shapes(const Object& object) const;
     Part part(const Object& object) const;
     void checkpoint();

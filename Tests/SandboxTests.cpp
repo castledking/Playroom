@@ -804,12 +804,12 @@ void testMountain() {
     REQUIRE(s.preview().object.key == "incline.mountain" && s.place());
     REQUIRE(s.extend());
     const Object base = s.layout().objects.rbegin()->second;
-    REQUIRE(base.key == "mountain.base" && !base.rail() && base.pose.pos.z == 0);
+    REQUIRE(base.key == "mountain.peak" && !base.rail() && base.pose.pos.z == 0);
     REQUIRE(s.network().links().empty() && !s.network().valid({base.id}));
     REQUIRE(s.extend());
-    const Id stop = find(s, "mountain.stop");
+    const Id stop = find(s, "mountain.buffer");
     REQUIRE(stop && s.network().links().size() == 1);
-    REQUIRE((s.network().sample({stop}).pos - base.pose.world({0, 0, mountainRise})).length() < .001);
+    REQUIRE((s.network().sample({stop}).pos - base.pose.world({16, 0, mountainRise})).length() < .001);
     s.press("4");
     REQUIRE(s.place());
     const Id motor = find(s, "engine");
@@ -839,6 +839,31 @@ void testMountain() {
     REQUIRE(downhill > 0 && downhill < uphill);
     REQUIRE(s.layout().get(motor)->at.id == find(s, "incline.mountain"));
     REQUIRE(s.layout().get(motor)->at.distance < .75);
+}
+
+// Aiming at the top of a rotated ramp must put the foot of the mountain
+// in the same place as extending from the hill with F.
+void testAimMountain() {
+    Layout layout;
+    const Pose foot{{227, 287, metric::rise}, 37};
+    layout.objects.emplace(1, Object{1, "alpine.ridge", foot});
+    layout.next = 2;
+    Sandbox s;
+    REQUIRE(s.load(encodeLayout(layout, layout.network())));
+    const auto crest = foot.world({61.72, 0, 25.8});
+    s.enterBuildView({crest + Vec3{0, 0, 70}, foot.yaw, -89.5, 90});
+    REQUIRE(s.retrieve("mountain.peak") && s.preview().valid && s.preview().seated);
+    REQUIRE((summitPose(s.preview().object).pos - crest).length() < .001);
+    REQUIRE(s.place());
+    const auto& mountain = *s.layout().get(2);
+    REQUIRE((mountain.pose.pos - foot.world({45.72, 0, -metric::rise})).length() < .001);
+    REQUIRE(s.retrieve("stop") && s.preview().valid && s.preview().connections == 1);
+    REQUIRE((s.preview().object.pose.pos - crest).length() < .001);
+    REQUIRE(s.place());
+    // The scenery travels with the line even though it owns no graph port.
+    s.enterBuildView({foot.world({25, 0, 75}), foot.yaw, -89.5, 90});
+    s.press("lmb", true, true);
+    REQUIRE(s.selection() == std::set<Id>{1, 2, 3});
 }
 
 void testBareMountain() {
@@ -927,6 +952,7 @@ int main() {
     testOpenStrutPassage();
     testHillsAndGuardrails();
     testMountain();
+    testAimMountain();
     testBareMountain();
     testLegacyMountain();
     testLargeRoom();

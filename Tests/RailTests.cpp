@@ -475,18 +475,23 @@ void climbingTurns() {
 
 void mountainTerminal() {
     // Bare summit props leave the deck free for a stop or a through line.
+    EXPECT(!rails().count("mountain.peak") && !rails().count("mountain.loaded"));
     EXPECT(!rails().count("mountain.base") && !rails().count("alpine.lodge"));
-    const auto& ramp = rails().at("alpine.summit").paths.front();
+    const auto& old = rails().at("alpine.summit").paths.front();
     EXPECT(close(mountainFoot("alpine.summit"), metric::rise));
+    EXPECT(near(old.sample(old.length).pos, {45.72, 0, 25.8}));
+    const auto& ramp = rails().at("alpine.ridge").paths.front();
+    EXPECT(close(mountainFoot("alpine.ridge"), metric::rise));
     EXPECT(near(ramp.sample(0).tangent, {1, 0, 0}));
-    EXPECT(near(ramp.sample(ramp.length).pos, {45.72, 0, 25.8}));
+    EXPECT(near(ramp.sample(ramp.length).pos, {61.72, 0, 25.8}));
     EXPECT(near(ramp.sample(ramp.length).tangent, {1, 0, 0}));
     for (int i = 0; i <= 100; ++i) {
         const auto t = ramp.sample(ramp.length * i / 100.).tangent;
-        EXPECT(t.x > 0 && t.z >= -1e-6 && t.z / t.x < .71);
+        EXPECT(t.x > 0 && t.z >= -1e-6 && t.z / t.x < .53);
     }
     const auto& direct = rails().at("mountain.ramp").paths.front();
     EXPECT(near(direct.sample(direct.length).pos, {45.72, 0, mountainRise}));
+    EXPECT(rails().at("mountain.buffer").ports.at(0).type == "standard");
     EXPECT(rails().at("mountain.stop").ports.at(0).type == "standard");
     Graph graph;
     const Piece approach{1, "short", {{-20, 0, 0}, 0}}, ascent{2, "incline.mountain", {}};

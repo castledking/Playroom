@@ -129,16 +129,17 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         {"alpine.hill", "Mountain tunnel hill  /  Arch"},
         {"alpine.end", "Mountain curl  /  Switchable ramp"},
         {"alpine.curl", "Mountain curl  /  Open connector"},
-        {"alpine.summit", "Mountain ramp  /  Hill arch to summit"},
+        {"alpine.ridge", "Mountain ramp  /  Hill arch to summit"},
+        {"alpine.summit", "Legacy mountain ramp  /  Edge joint"},
         {"alpine.approach", "Legacy lower ramp  /  Hill arch to lodge"},
         {"alpine.extension", "Legacy upper ramp  /  Lodge to summit"},
         {"alpine.ramp", "Legacy direct ramp  /  20.4 cm climb"},
         {"mountain.ramp", "Legacy direct ramp  /  36 cm climb"},
-        {"mountain.stop", "Mountain end stop  /  Green"}};
+        {"mountain.buffer", "Mountain end stop  /  Green"},
+        {"mountain.stop", "Legacy mountain end stop  /  Green"}};
     for (const auto& [key, def] : rails()) {
         const bool structure = isBridge(key) || key == "station" || isIncline(key) || tunnelHill(key) ||
-                               floorStructure(key) || key == "mountain" || key == "mountain.stop" ||
-                               cityLandmark(key);
+                               floorStructure(key) || key == "mountain" || mountainStop(key) || cityLandmark(key);
         const auto family = railFamily(key);
         const auto profile = railProfile(key);
         std::string label = labels.count(profile) ? labels.at(profile)
@@ -170,10 +171,13 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         }
     }
     // Scenery has no rail paths. A rail resting on the shelf remains its own editable object.
-    auto mountain = mountainShapes();
-    add({"mountain.base", "Mountain base  /  Classic chalet", "structures", mountain});
-    add({"mountain.tray", "Mountain base  /  Cargo ready", "structures",
-         withCargo(std::move(mountain), {20.5, -8.5, 1.})});
+    const auto mountain = mountainShapes();
+    const auto loaded = withCargo(mountain, {20.5, -8.5, 1.});
+    add({"mountain.peak", "Mountain base  /  Classic chalet", "structures", mountain});
+    add({"mountain.loaded", "Mountain base  /  Cargo ready", "structures", loaded});
+    // The same model uses a different rail attachment point in older rooms.
+    add({"mountain.base", "Mountain base  /  Edge joint", "structures", mountain});
+    add({"mountain.tray", "Mountain base  /  Cargo ready", "structures", loaded});
     // Existing rooms can still contain the retired lower lodge and its cargo.
     auto lodge = scaleHeight(alpineLodgeShapes(), metric::verticalScale);
     add({"alpine.lodge", "Mountain lodge  /  Cargo chute", "structures", lodge});

@@ -354,8 +354,14 @@ std::map<std::string, RailDef>& registry() {
         add({"alpine.hill", {{lip, -90}, {crown, 90}}, {line(0, 1, lip, crown)}});
         // The mountain is scenery. Any standard rail can use its summit shelf.
         // Shorter tangent handles flatten the peak grade without kinks at either joint.
+        add(straight("alpine.ridge", metric::rampRun + summitInset, mountainRise - metric::rise, .2));
+        add({"mountain.buffer",
+             {{{}, 180}},
+             {line(0, -1, {}, {summitSpan - summitInset - summitBuffer, 0, 0})},
+             -1,
+             summitBuffer});
+        // Retain the earlier joints, slopes and stopping distances for saved trains.
         add(straight("alpine.summit", metric::rampRun, mountainRise - metric::rise, .2));
-        // Keep the two old sections and direct climbs intact for saved trains.
         add(straight("alpine.approach", metric::rampRun, metric::rise));
         add(straight("alpine.extension", metric::extensionRun, mountainRise - metric::summit));
         add(straight("alpine.ramp", metric::rampRun, metric::summit));

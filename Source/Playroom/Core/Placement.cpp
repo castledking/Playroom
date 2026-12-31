@@ -29,6 +29,15 @@ Pose attach(const Port& socket, const Port& entry) {
     return {socket.pos - entry.pos.rotated(yaw), yaw};
 }
 
+// Inverse of summitPose, used by both the placement preview and F.
+Pose mountainAt(const std::string& key, Pose joint) {
+    return {joint.pos - summitOffset(key).rotated(joint.yaw), joint.yaw};
+}
+
+const char* summitStop(const Object& mountain) {
+    return centeredSummit(mountain.key) ? "mountain.buffer" : "mountain.stop";
+}
+
 bool fitsSummit(const RailDef& def, double height) {
     return mountainRamp(def.key) &&
            std::abs(mountainFoot(def.key) + def.ports[def.paths.front().to].pos.z - height) < .001;
@@ -739,7 +748,7 @@ void Sandbox::project() {
         const double height = summitHeight(o.key);
         if (const auto joint =
                 graph.aimedPort(view.pos, dir, std::min(limit, h.distance), o.id, "standard", height)) {
-            o.pose = {joint->pos - Vec3{0, 0, height}, joint->yaw};
+            o.pose = mountainAt(o.key, {joint->pos, joint->yaw});
             ghost = propose(o, true);
             ghost.seated = true;
             return;
@@ -1189,11 +1198,13 @@ void Sandbox::selectPath(const Object& track, int index) {
     notice(label + "     /     F  extend     RMB  choose track");
 }
 
-bool Sandbox::hasSummit(Vec3 crest) const {
-    return std::any_of(state.objects.begin(), state.objects.end(), [&](const auto& pair) {
-        const auto& o = pair.second;
-        return !o.stored && mountainBase(o.key) && (summitPose(o).pos - crest).length() < .001;
-    });
+const Object* Sandbox::summitAt(Vec3 crest) const {
+    for (const auto& [id, o] : state.objects) {
+        if (!o.stored && mountainBase(o.key) && (summitPose(o).pos - crest).length() < .001) {
+            return &o;
+        }
+    }
+    return nullptr;
 }
 
 // The mountain is scenery, so an approach fitted to a bare summit has
@@ -1205,7 +1216,7 @@ bool Sandbox::continuesDownhill(const Object& ramp) const {
     if (linked(ramp.id, 1)) {
         return true;
     }
-    return hasSummit(ramp.pose.world(rails().at(ramp.key).ports[1].pos));
+    return summitAt(ramp.pose.world(rails().at(ramp.key).ports[1].pos)) != nullptr;
 }
 
 bool Sandbox::extend(bool flip) {
@@ -1236,8 +1247,10 @@ bool Sandbox::extend(bool flip) {
             return false;
         }
         const auto summit = summitPose(*base);
-        const auto ramp = alpineLodge(base->key) ? "alpine.approach" : "alpine.summit";
-        Object top{0, holding() ? ghost.object.key : (flip ? ramp : "mountain.stop")};
+        const auto ramp = alpineLodge(base->key)      ? "alpine.approach"
+                          : centeredSummit(base->key) ? "alpine.ridge"
+                                                      : "alpine.summit";
+        Object top{0, holding() ? ghost.object.key : (flip ? ramp : summitStop(*base))};
         const auto& def = rails().at(top.key);
         const auto& path = def.paths.front();
         const bool approach = fitsSummit(def, summit.pos.z);
@@ -1277,26 +1290,27 @@ bool Sandbox::extend(bool flip) {
     const bool crest = !holding() && exit == path.to && mountainRamp(base->key);
     std::string key = selectablePaths(base->key) ? (grayTrack(base->key) ? "gray.short" : "short") : base->key;
     if ((crest && classic) || (holding() && mountainBase(ghost.object.key))) {
-        const auto name = holding() ? ghost.object.key : "mountain.base";
-        if (holding() || !hasSummit(joint.pos)) {
+        const auto* mountain = summitAt(joint.pos);
+        if (holding() || !mountain) {
+            const bool centered = base->key == "alpine.ridge" || railFamily(base->key) == "incline.mountain";
+            const auto name = holding() ? ghost.object.key : (centered ? "mountain.peak" : "mountain.base");
             if (std::abs(summitHeight(name) - joint.pos.z) > .001) {
                 notice("Match the summit height first");
                 return false;
             }
-            Object scenery{0, name, {{joint.pos.x, joint.pos.y, 0}, joint.yaw}};
-            return commit(propose(scenery, true));
+            return commit(propose({0, name, mountainAt(name, joint)}, true));
         }
-        key = "mountain.stop";
+        key = summitStop(*mountain);
     } else if (crest && low) {
         // Older saved lower ramps can still reach the tall summit.
-        key = hasSummit(joint.pos) ? "mountain.stop" : "alpine.extension";
+        key = summitAt(joint.pos) ? "mountain.stop" : "alpine.extension";
         flip = false;
     }
     bool descend = false;
     if (alpineCurl(base->key)) {
         key = exit == 1 ? "alpine.hill" : "metric.standard";
     } else if (base->key == "alpine.hill") {
-        key = exit == 1 ? "alpine.summit" : "alpine.end";
+        key = exit == 1 ? "alpine.ridge" : "alpine.end";
         descend = exit == 0;
     } else if (base->key == "alpine.extension" && exit == 0) {
         key = "alpine.approach";

@@ -43,16 +43,23 @@ void fir(Model& m, Vec3 foot, double height, bool alpine) {
 }
 
 void hillside(Model& m) {
-    // Broad courses under the terminal recede into narrower fractured ridges.
-    // Cut the foot of the cliff back behind the cargo tray and its dark recess.
+    // The cliff narrows around the cargo opening, then rounds over below the
+    // rail. Each course recedes from the approaching slope on the left.
     m.drum({20, 8, 4.75}, {27, 23, 9.5}, shade, true);
     m.drum({20, 5, 11.75}, {27, 29, 4.5}, shade, true);
-    m.drum({21, 6, 18}, {25, 27, 18}, spruce, true);
-    m.drum({22, 6, 29}, {23, 24, 13}, spruce, true);
+    m.drum({20.5, 6, 18}, {26, 27, 18}, spruce, true);
+    m.drum({21, 6, 27.6}, {24.6, 24, 10.8}, spruce, true);
+    m.rock({22.8, 6, 31.4}, {21, 24, 6.6}, moss, true);
+    m.drum({24, 5, summit - 2.3}, {15.6, 21, 4.6}, spruce, true);
+    m.rock({23.5, -.8, 32.65}, {18.4, 12, 5.8}, spruce, true);
+
+    // Break up the vertical faces with shorter, staggered facets. The two
+    // cheeks of the chute stop either side of the opening at ground level.
     auto ridge = [&](double x, double y, double top, double yaw, unsigned color, double foot = 0.) {
         const double h = top - foot;
-        m.box({x, y, foot + h * .45}, {6.2, 6, h * .9}, color, true, yaw);
-        m.box({x, y, foot + h * .52}, {4.3, 6.3, h * .84}, moss, false, yaw + 12, -7);
+        m.box({x, y, foot + h * .32}, {6.2, 6, h * .64}, color, true, yaw);
+        m.box({x, y, foot + h * .71}, {5.9, 5.6, h * .42}, color, true, yaw + 13);
+        m.box({x, y, foot + h * .52}, {4.3, 6.3, h * .44}, moss, false, yaw + 12, -14);
         m.rock({x, y, foot + h * .87}, {7, 6.8, h * .26}, color);
     };
     ridge(7.4, -1, 20, 17, moss);
@@ -67,6 +74,13 @@ void hillside(Model& m) {
     ridge(18.5, 16, 32, 14, shade);
     ridge(10, 15.6, 30, -16, spruce);
     ridge(7, 8, 26, 27, moss);
+
+    // The rounded lip and recessed amber slider sit directly above the tray.
+    m.rock({20.5, -5.1, 26.7}, {16.4, 9.4, 12.1}, spruce, true);
+    m.rock({20.5, -6.5, 28.7}, {13.8, 7.8, 6.9}, moss);
+    m.box({20.5, -10.31, 28.6}, {3.6, .27, 1.6}, shade);
+    m.box({20.5, -10.53, 28.5}, {2.4, .5, .82}, amber);
+    m.rock({20.5, -5.4, 12.3}, {14.5, 10, 5.6}, moss);
     m.rock({6, -5.6, 4.5}, {11.6, 12, 5}, moss);
     m.drum({6, -5.6, 2.3}, {11.6, 12, 4.6}, spruce, true);
     fir(m, {4.1, -6.4, 5.5}, 9, false);
@@ -76,23 +90,23 @@ void hillside(Model& m) {
         m.rock({7 + dx, -2.8, 24}, {2.6, 3, 3.9 - std::abs(dx)}, 0x399446);
     }
 
-    // Exposed granite and pockets of snow flank the lodge on the approach side.
-    m.rock({11.5, 11.6, 31.5}, {15, 18, 8.8}, spruce, true);
-    m.rock({11.2, 12, 35.6}, {13.4, 15, 9.2}, shale, true);
-    m.rock({10.6, 12, 38.7}, {11.8, 14, 7}, frost, true);
-    m.rock({10.6, 12, 40.3}, {11.9, 13.7, 4.3}, snow);
-    for (double y : {7.6, 12., 16.4}) {
+    // Keep the snow bank behind the swept path of the curved approach.
+    m.rock({11.5, 13.5, 31.5}, {15, 11.7, 8.8}, spruce, true);
+    m.rock({11.2, 13.2, 35.6}, {13.4, 11, 9.2}, shale, true);
+    m.rock({10.6, 13, 38.7}, {11.8, 10.6, 7}, frost, true);
+    m.rock({10.6, 13, 40.3}, {11.9, 10.7, 4.3}, snow);
+    for (double y : {10.5, 13.5, 16.4}) {
         m.rock({6.5, y, 37.2}, {4.1, 5.4, 5.5}, shale);
         m.rock({6.5, y, 39.3}, {4.2, 5.5, 2.1}, snow);
     }
-    fir(m, {11.7, 10, 41.3}, 10.8, true);
+    fir(m, {11.7, 11, 41.3}, 10.8, true);
     fir(m, {9, 15.6, 40.7}, 8.6, true);
 }
 
 void lodge(Model& m) {
     constexpr double x = 24, y = 12.5;
     constexpr double sill = summit + .3, eave = sill + 12, peak = eave + 6.3;
-    m.box({x, y, sill - .65}, {17.5, 15.6, 1.3}, shale, true);
+    m.box({x, y + .5, sill - .65}, {17.5, 14.5, 1.3}, shale, true);
     // Leave a full crate-width loading bay on the track-facing side.
     constexpr double hatch = x - 2.4;
     m.box({x, y, sill + 9}, {12, 10.6, 6}, plaster, true);
@@ -225,9 +239,6 @@ Shapes mountainShapes() {
     Model m;
     hillside(m);
     cargoChute(m);
-    // Set both shelves back 4 mm to clear the last sloping sleeper at the crest.
-    m.box({16.2, 0, summit - .88}, {31.6, 9.2, 1.76}, shade, true);
-    m.beam({3, 0, summit - 2.5}, {15, 0, summit - 11}, 7.8, 2.4, spruce, true);
     lodge(m);
     return m.parts;
 }

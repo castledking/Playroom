@@ -115,9 +115,11 @@ void Sandbox::refreshOptions() {
             const bool classic = classicHeights();
             for (const auto& [key, item] : catalogue) {
                 // Internal states and retired moulds stay loadable in saved rooms.
-                if (key == "mountain" || key == "mountain.tray" || alpineLodge(key) || key == "alpine.approach" ||
-                    key == "alpine.extension" || key == "alpine.empty" || key == "alpine.curl" ||
-                    key == "alpine.crate" || key == "alpine.ramp" || key == "mountain.ramp") {
+                if (key == "mountain" || key == "mountain.base" || key == "mountain.tray" ||
+                    key == "mountain.loaded" || key == "mountain.stop" || key == "alpine.summit" ||
+                    alpineLodge(key) || key == "alpine.approach" || key == "alpine.extension" ||
+                    key == "alpine.empty" || key == "alpine.curl" || key == "alpine.crate" ||
+                    key == "alpine.ramp" || key == "mountain.ramp") {
                     continue;
                 }
                 if (!classic && !mountainRamp(key) && levelHeight(key) == railRise &&

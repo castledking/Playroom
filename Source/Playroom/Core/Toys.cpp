@@ -552,8 +552,8 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
     const bool guarded = ramp || (raised && hasRaisedVariant(key));
     for (int index = 0; index < static_cast<int>(def.paths.size()); ++index) {
         const auto& path = def.paths[index];
-        const bool elevated = key == "mountain.stop" || raised || guarded || isBridge(key) ||
-                              path.sample(0).pos.z >= metric::rise - .001;
+        const bool elevated =
+            mountainStop(key) || raised || guarded || isBridge(key) || path.sample(0).pos.z >= metric::rise - .001;
         const unsigned rail = def.switchPort >= 0 ? (index == play::routeAt(def, def.switchPort, branch) ? amber
                                                      : gray ? 0x526270
                                                             : 0x885531)
@@ -567,7 +567,7 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
                 gray       ? 0x97a3aa
                 : elevated ? 0x286f65
                            : 0xae6936,
-                rail, key == "mountain.stop");
+                rail, mountainStop(key));
         if (guarded) {
             guardrails(kit, path, ramp);
         }

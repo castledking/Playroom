@@ -43,8 +43,14 @@ inline bool isTower(const std::string& key) {
 inline bool alpineLodge(const std::string& key) {
     return key == "alpine.lodge" || key == "alpine.tray";
 }
+inline bool centeredSummit(const std::string& key) {
+    return key == "mountain.peak" || key == "mountain.loaded";
+}
+inline bool mountainStop(const std::string& key) {
+    return key == "mountain.buffer" || key == "mountain.stop";
+}
 inline bool classicMountain(const std::string& key) {
-    return key == "mountain.base" || key == "mountain.tray";
+    return centeredSummit(key) || key == "mountain.base" || key == "mountain.tray";
 }
 inline bool mountainBase(const std::string& key) {
     return classicMountain(key) || alpineLodge(key);
@@ -53,7 +59,7 @@ inline bool cargoTruck(const std::string& key) {
     return key == "alpine.truck" || key == "alpine.empty";
 }
 inline bool carriesCrate(const std::string& key) {
-    return key == "alpine.truck" || key == "alpine.tray" || key == "mountain.tray";
+    return key == "alpine.truck" || key == "alpine.tray" || key == "mountain.tray" || key == "mountain.loaded";
 }
 inline const char* cargoState(const std::string& key, bool loaded) {
     if (cargoTruck(key)) {
@@ -61,6 +67,9 @@ inline const char* cargoState(const std::string& key, bool loaded) {
     }
     if (alpineLodge(key)) {
         return loaded ? "alpine.tray" : "alpine.lodge";
+    }
+    if (centeredSummit(key)) {
+        return loaded ? "mountain.loaded" : "mountain.peak";
     }
     return loaded ? "mountain.tray" : "mountain.base";
 }
@@ -103,13 +112,19 @@ inline constexpr double towerHalfSpan = halfRun, archHalfWidth = 5.5, archHalfDe
 inline constexpr double suspensionInset = 6;
 inline constexpr double curlBuffer = 8.5; // keep the end of the vehicle clear of the ground stop
 inline constexpr double mountainRise = 3 * railRise;
+// Keep both the mountain and the end of the buffer in place. The new
+// ramp takes over the first half of the former 32 cm terminal.
+inline constexpr double summitSpan = 32., summitInset = summitSpan / 2, summitBuffer = 8.;
 inline double summitHeight(const std::string& key) {
     return alpineLodge(key) ? metric::summit : mountainRise;
+}
+inline Vec3 summitOffset(const std::string& key) {
+    return {centeredSummit(key) ? summitInset : 0., 0, summitHeight(key)};
 }
 // The single ramp and the original two-piece climb both start on the arch.
 // Keep the old upper section at its saved height for existing layouts.
 inline double mountainFoot(const std::string& key) {
-    if (key == "alpine.summit" || key == "alpine.approach") {
+    if (key == "alpine.ridge" || key == "alpine.summit" || key == "alpine.approach") {
         return metric::rise;
     }
     return key == "alpine.extension" ? metric::summit : 0.;

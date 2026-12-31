@@ -41,9 +41,11 @@ void dimensions() {
         REQUIRE(near(end.pos - start.pos, {45.72, 0, 10.2 * levels}));
         REQUIRE(near(start.tangent, {1, 0, 0}) && near(end.tangent, {1, 0, 0}));
     }
-    const auto& stop = rails().at("mountain.stop");
-    REQUIRE(stop.paths.front().to < 0 && std::abs(stop.paths.front().length - 24) < .001);
-    REQUIRE(std::abs(stop.bufferLength - 8) < .001);
+    for (const auto& [key, length] : {std::pair{"mountain.buffer", 8.}, std::pair{"mountain.stop", 24.}}) {
+        const auto& stop = rails().at(key);
+        REQUIRE(stop.paths.front().to < 0 && std::abs(stop.paths.front().length - length) < .001);
+        REQUIRE(std::abs(stop.bufferLength - 8) < .001);
+    }
     const auto& tower = rails().at("metric.tower");
     REQUIRE(near(tower.ports.at(4).pos, {towerHalfSpan, -towerHalfSpan, 20.4}));
     REQUIRE(near(tower.ports.at(5).pos, {towerHalfSpan, towerHalfSpan, 20.4}));
@@ -117,20 +119,22 @@ void mountainRun() {
     const Object curl = s.layout().objects.rbegin()->second;
     REQUIRE(curl.key == "alpine.end" && curl.pose.pos.z == 0);
     const Object hill = extend(s, "alpine.hill");
-    const Object approach = extend(s, "alpine.summit");
-    const Object mountain = extend(s, "mountain.base");
+    const Object approach = extend(s, "alpine.ridge");
+    const Object mountain = extend(s, "mountain.peak");
     bareMountain(s, mountain);
     REQUIRE(s.network().links().size() == 2);
+    // The mountain stays in place while the rail continues to its midpoint.
+    REQUIRE(near(summitPose(mountain).pos, mountain.pose.world({16, 0, mountainRise})));
     REQUIRE(near(curl.pose.local(mountain.pose.pos), {halfRun, halfRun + 45.72, 0}));
     REQUIRE(std::abs(std::remainder(mountain.pose.yaw - approach.pose.yaw, 360.)) < .001);
-    const Object stop = extend(s, "mountain.stop");
+    const Object stop = extend(s, "mountain.buffer");
     std::vector<Id> route{curl.id, hill.id, approach.id, stop.id};
     REQUIRE(s.network().links().size() == 3);
     REQUIRE(near(hill.pose.pos, curl.pose.pos));
     const auto joint = [&](int index) { return curl.pose.local(s.network().sample({route[index]}).pos); };
     REQUIRE(near(joint(1), {halfRun, -metric::jumboRadius, 10.2}));
     REQUIRE(near(joint(2), {halfRun, halfRun, 10.2}));
-    REQUIRE(near(joint(3), {halfRun, halfRun + 45.72, mountainRise}));
+    REQUIRE(near(joint(3), {halfRun, halfRun + 61.72, mountainRise}));
 
     const auto closed = s.save();
     REQUIRE(s.operate(curl.id) && s.layout().get(curl.id)->key == "alpine.curl");
@@ -151,7 +155,7 @@ void mountainRun() {
     REQUIRE(driveToStop(s, id) == route);
     Sandbox restored;
     REQUIRE(restored.load(s.save()));
-    const auto& end = rails().at("mountain.stop").paths.front();
+    const auto& end = rails().at("mountain.buffer").paths.front();
     REQUIRE(restored.layout().get(mountain.id) && !restored.layout().get(mountain.id)->rail());
     REQUIRE(restored.layout().get(id));
     const auto& train = *restored.layout().get(id);
@@ -164,6 +168,57 @@ void mountainRun() {
     REQUIRE(driveToStop(restored, id, true) == route);
     const double atStop = restored.layout().get(id)->at.distance;
     REQUIRE(atStop >= curlBuffer && atStop < curlBuffer + 1.);
+}
+
+void regularSummitTrack(bool through) {
+    Sandbox s;
+    s.enterBuildView({{200, 300, 100}, 0, -45, 90});
+    REQUIRE(s.retrieve("alpine.hill") && s.place());
+    const auto hill = s.layout().objects.rbegin()->second;
+    const auto ramp = extend(s, "alpine.ridge");
+    const auto peak = extend(s, "mountain.peak");
+    std::vector<Id> route{hill.id, ramp.id};
+    if (through) {
+        REQUIRE(s.retrieve("metric.standard"));
+        const auto straight = extend(s, "metric.standard");
+        REQUIRE(near(straight.pose.pos, peak.pose.world({16, 0, mountainRise})));
+        route.push_back(straight.id);
+    }
+    REQUIRE(s.retrieve("stop"));
+    const auto stop = extend(s, "stop");
+    route.push_back(stop.id);
+    REQUIRE(near(stop.pose.pos, peak.pose.world({through ? 31.24 : 16., 0, mountainRise})));
+    REQUIRE(s.network().links().size() == route.size() - 1);
+
+    Layout layout = s.layout();
+    const Id id = layout.next++;
+    Object engine{id, "engine"};
+    engine.at = {hill.id, 0, 10, 1};
+    layout.objects.emplace(id, engine);
+    REQUIRE(s.load(encodeLayout(layout, layout.network())));
+    REQUIRE(driveToStop(s, id) == route);
+    const auto at = s.layout().get(id)->at;
+    REQUIRE(std::abs(at.distance - rails().at("stop").paths.front().length) < .5);
+    REQUIRE(std::abs(s.network().sample(at).pos.z - mountainRise) < .001);
+    std::reverse(route.begin(), route.end());
+    REQUIRE(driveToStop(s, id, true) == route);
+}
+
+void legacyArchRamp() {
+    // An existing train at the chalet should keep its cursor when the catalogue changes.
+    Layout old;
+    old.objects.emplace(1, Object{1, "alpine.summit", {{260, 350, 10.2}}});
+    old.objects.emplace(2, Object{2, "mountain.base", {{305.72, 350, 0}}});
+    old.objects.emplace(3, Object{3, "mountain.stop", {{305.72, 350, 36}}});
+    Object engine{4, "engine"};
+    engine.at = {3, 0, 22, 1};
+    old.objects.emplace(4, engine);
+    old.next = 5;
+    const auto bytes = encodeLayout(old, old.network());
+    Sandbox s;
+    REQUIRE(s.load(bytes) && s.save() == bytes);
+    REQUIRE(near(s.network().sample(s.layout().get(4)->at).pos, {327.72, 350, 36}));
+    REQUIRE(driveToStop(s, 4, true) == std::vector<Id>{3, 1});
 }
 
 void legacyTwoPieceClimb() {
@@ -251,17 +306,17 @@ void snapApproach() {
     // Aim at the scenery without manually raising or flipping the ramp.
     Sandbox summit;
     summit.enterBuildView({{200, 300, 100}, 0, -45, 90});
-    REQUIRE(summit.retrieve("mountain.base") && summit.place());
+    REQUIRE(summit.retrieve("mountain.peak") && summit.place());
     const Object mountain = summit.layout().objects.rbegin()->second;
     summit.enterBuildView({mountain.pose.world({20, 8, 80}), 0, -89.5, 90});
-    REQUIRE(summit.retrieve("alpine.summit"));
+    REQUIRE(summit.retrieve("alpine.ridge"));
     REQUIRE(summit.preview().valid && summit.preview().seated);
     REQUIRE(near(summit.preview().object.pose.pos, mountain.pose.world({-45.72, 0, 10.2})));
     REQUIRE(summit.place());
     const Object approach = summit.layout().objects.rbegin()->second;
-    const auto length = rails().at("alpine.summit").paths.front().length;
+    const auto length = rails().at("alpine.ridge").paths.front().length;
     REQUIRE(
-        near(summit.network().sample({approach.id, 0, length}).pos, mountain.pose.world({0, 0, mountainRise})));
+        near(summit.network().sample({approach.id, 0, length}).pos, mountain.pose.world({16, 0, mountainRise})));
 
     // From the other side the arch's upper connector must grab the low end.
     Sandbox arch;
@@ -269,28 +324,28 @@ void snapApproach() {
     REQUIRE(arch.retrieve("alpine.hill") && arch.place());
     const Object hill = arch.layout().objects.rbegin()->second;
     arch.enterBuildView({hill.pose.world({halfRun, 0, 80}), hill.pose.yaw, -89.5, 90});
-    REQUIRE(arch.retrieve("alpine.summit"));
+    REQUIRE(arch.retrieve("alpine.ridge"));
     REQUIRE(arch.preview().valid && arch.preview().connections == 1);
     REQUIRE(near(arch.preview().object.pose.pos, hill.pose.world({halfRun, halfRun, 10.2})));
     arch.press("escape");
     arch.enterBuildView({hill.pose.world({halfRun, halfRun - .5, 80}), hill.pose.yaw + 90, -89.5, 90});
-    REQUIRE(arch.retrieve("alpine.summit"));
+    REQUIRE(arch.retrieve("alpine.ridge"));
     REQUIRE(arch.preview().valid && arch.preview().connections == 1);
     REQUIRE(near(arch.preview().object.pose.pos, hill.pose.world({halfRun, halfRun, 10.2})));
     REQUIRE(arch.place());
     const Object climb = arch.layout().objects.rbegin()->second;
     REQUIRE(near(arch.network().sample({climb.id, 0, length}).pos,
-                 hill.pose.world({halfRun, halfRun + 45.72, mountainRise})));
+                 hill.pose.world({halfRun, halfRun + 61.72, mountainRise})));
 }
 
 void reverseFromBareMountain() {
     Sandbox s;
     s.enterBuildView({{200, 300, 100}, 0, -45, 90});
-    REQUIRE(s.retrieve("mountain.base") && s.place());
+    REQUIRE(s.retrieve("mountain.peak") && s.place());
     const Object mountain = s.layout().objects.rbegin()->second;
     s.press("f", false, true);
     const Object approach = s.layout().objects.rbegin()->second;
-    REQUIRE(approach.key == "alpine.summit");
+    REQUIRE(approach.key == "alpine.ridge");
     REQUIRE(near(approach.pose.pos, mountain.pose.world({-45.72, 0, 10.2})));
     // Both sockets are open. F should extend downhill and leave the summit bare.
     const Object hill = extend(s, "alpine.hill");
@@ -303,15 +358,15 @@ void reverseFromBareMountain() {
 void replaceSummitTrack() {
     Sandbox s;
     s.enterBuildView({{200, 300, 100}, 0, -45, 90});
-    REQUIRE(s.retrieve("mountain.base"));
+    REQUIRE(s.retrieve("mountain.peak"));
     s.press("pageup");
     REQUIRE(!s.preview().valid || s.preview().object.pose.pos.z == 0);
     s.press("home");
     REQUIRE(s.place());
     const Object mountain = s.layout().objects.rbegin()->second;
     bareMountain(s, mountain);
-    const Object stop = extend(s, "mountain.stop");
-    REQUIRE(near(s.network().sample({stop.id}).pos, mountain.pose.world({0, 0, mountainRise})));
+    const Object stop = extend(s, "mountain.buffer");
+    REQUIRE(near(s.network().sample({stop.id}).pos, mountain.pose.world({16, 0, mountainRise})));
     REQUIRE(s.store(stop.id));
     bareMountain(s, mountain);
 
@@ -325,19 +380,19 @@ void replaceSummitTrack() {
     REQUIRE(s.retrieve("metric.standard"));
     REQUIRE(s.preview().valid && s.preview().seated);
     const Object straight = extend(s, "metric.standard");
-    REQUIRE(near(s.network().sample({straight.id, 0, 12}).pos, mountain.pose.world({12, 0, mountainRise})));
+    REQUIRE(near(s.network().sample({straight.id, 0, 12}).pos, mountain.pose.world({28, 0, mountainRise})));
     REQUIRE(s.store(straight.id));
     bareMountain(s, mountain);
     selectMountain();
     REQUIRE(s.extend());
-    const auto refitted = s.network().nearest(mountain.pose.world({12, 0, mountainRise}), .01);
-    REQUIRE(refitted && s.layout().get(refitted->id)->key == "mountain.stop");
+    const auto refitted = s.network().nearest(mountain.pose.world({20, 0, mountainRise}), .01);
+    REQUIRE(refitted && s.layout().get(refitted->id)->key == "mountain.buffer");
 
     // Building in reverse order must fit the same ramp to an occupied summit.
     selectMountain();
     s.press("f", false, true);
     const auto approach = s.network().nearest(mountain.pose.world({-45.72, 0, 10.2}), .01);
-    REQUIRE(approach && s.layout().get(approach->id)->key == "alpine.summit");
+    REQUIRE(approach && s.layout().get(approach->id)->key == "alpine.ridge");
     REQUIRE(s.network().links().size() == 1);
     const Object hill = extend(s, "alpine.hill");
     const Object curl = extend(s, "alpine.end");
@@ -345,10 +400,10 @@ void replaceSummitTrack() {
     REQUIRE(s.network().links().size() == 3);
     Cursor train{curl.id, 0, curlBuffer};
     const auto length = [](const std::string& key) { return rails().at(key).paths.front().length; };
-    REQUIRE(s.network().advance(train,
-                                length(curl.key) - curlBuffer + length(hill.key) + length("alpine.summit") + 12));
+    REQUIRE(
+        s.network().advance(train, length(curl.key) - curlBuffer + length(hill.key) + length("alpine.ridge") + 4));
     REQUIRE(train.id == refitted->id &&
-            near(s.network().sample(train).pos, mountain.pose.world({12, 0, mountainRise})));
+            near(s.network().sample(train).pos, mountain.pose.world({20, 0, mountainRise})));
 }
 
 void cargoRun(const std::string& base, const std::string& loaded, double height, Vec3 hatch) {
@@ -358,7 +413,10 @@ void cargoRun(const std::string& base, const std::string& loaded, double height,
     truck.at = {1, 0, 18, 1};
     layout.objects.emplace(2, truck);
     layout.objects.emplace(3, Object{3, base, {{320, 300, 0}}});
-    layout.objects.emplace(4, Object{4, "mountain.stop", {{320, 300, height}}});
+    const bool centered = base == "mountain.peak";
+    const Pose summit = summitPose(layout.objects.at(3));
+    REQUIRE(near(summit.pos, {centered ? 336. : 320., 300, height}));
+    layout.objects.emplace(4, Object{4, centered ? "mountain.buffer" : "mountain.stop", summit});
     Sandbox s;
     REQUIRE(s.load(encodeLayout(layout, layout.network())));
     auto aim = [&](double x, double y) {
@@ -381,7 +439,8 @@ void cargoRun(const std::string& base, const std::string& loaded, double height,
     REQUIRE(s.layout().get(2)->key == "alpine.empty");
     REQUIRE(s.layout().get(3)->key == loaded);
     REQUIRE(!s.layout().get(3)->rail() && !s.network().valid({3}));
-    REQUIRE(near(s.network().sample({4, 0, 12}).pos, {332, 300, height}));
+    REQUIRE(near(s.network().sample({4, 0, 4}).pos, summit.world({4, 0, 0})));
+    REQUIRE(near(summitPose(*s.layout().get(3)).pos, summit.pos));
     const auto delivered = s.save();
     s.undo();
     REQUIRE(s.save() == before);
@@ -406,11 +465,15 @@ int main() {
     dimensions();
     groundAndSupports();
     mountainRun();
+    regularSummitTrack(false);
+    regularSummitTrack(true);
+    legacyArchRamp();
     legacyTwoPieceClimb();
     legacyDirectRamp();
     snapApproach();
     reverseFromBareMountain();
     replaceSummitTrack();
+    cargoRun("mountain.peak", "mountain.loaded", 36, {341.6, 309.7, 37.31});
     cargoRun("mountain.base", "mountain.tray", 36, {341.6, 309.7, 37.31});
     cargoRun("alpine.lodge", "alpine.tray", 20.4, {340.5, 308.5, 22.1});
 }

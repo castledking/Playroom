@@ -99,7 +99,7 @@ void catalogueAndHotkeys() {
 
 void summitExtension(const std::string& base, const std::string& partner) {
     Sandbox s(room());
-    const bool fromBase = base == "mountain.base";
+    const bool fromBase = mountainBase(base);
     for (const double y : {250., 410.}) {
         lookAt(s, {265, y, 0});
         REQUIRE(s.retrieve(base) && s.place());
@@ -111,7 +111,7 @@ void summitExtension(const std::string& base, const std::string& partner) {
         const auto& ramp = *s.layout().get(fromBase ? added : baseId);
         const auto& top = rails().at(ramp.key).ports.at(1);
         REQUIRE(!prop.rail() && s.network().links().empty());
-        REQUIRE((ramp.pose.world(top.pos) - prop.pose.world({0, 0, mountainRise})).length() < .001);
+        REQUIRE((ramp.pose.world(top.pos) - summitPose(prop).pos).length() < .001);
     }
     REQUIRE(copies(s, base) == 2 && copies(s, partner) == 2);
     if (fromBase) {
@@ -139,14 +139,17 @@ void mountainRadiiAreIndependent() {
 } // namespace
 
 int main() {
-    for (const auto& key : {"metric.tower", "tower", "alpine.end", "alpine.curl", "alpine.hill", "alpine.summit",
-                            "mountain.base", "mountain", "incline.mountain", "legacy.incline.mountain", "short",
-                            "incline.left", "hill.straight", "bridge.red"}) {
+    for (const auto& key :
+         {"metric.tower", "tower", "alpine.end", "alpine.curl", "alpine.hill", "alpine.ridge", "mountain.peak",
+          "mountain.buffer", "alpine.summit", "mountain.base", "mountain", "incline.mountain",
+          "legacy.incline.mountain", "short", "incline.left", "hill.straight", "bridge.red"}) {
         duplicatePiece(key);
     }
     catalogueAndHotkeys();
     summitExtension("mountain.base", "alpine.summit");
-    summitExtension("incline.mountain", "mountain.base");
+    summitExtension("mountain.peak", "alpine.ridge");
+    summitExtension("alpine.ridge", "mountain.peak");
+    summitExtension("incline.mountain", "mountain.peak");
     mountainRadiiAreIndependent();
     std::cout << "Inventory tests passed\n";
 }

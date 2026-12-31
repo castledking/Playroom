@@ -103,9 +103,11 @@ void physicalTotes(double aspect) {
         } else {
             REQUIRE(seen.contains("metric.tower") && seen.contains("metric.bridge.blue") &&
                     seen.contains("metric.strut"));
-            REQUIRE(seen.contains("alpine.end") && seen.contains("alpine.hill") && seen.contains("alpine.summit"));
+            REQUIRE(seen.contains("alpine.end") && seen.contains("alpine.hill") && seen.contains("alpine.ridge"));
             REQUIRE(seen.contains("incline.mountain") && !seen.contains("alpine.curl"));
-            REQUIRE(seen.contains("mountain.base") && seen.contains("mountain.stop"));
+            REQUIRE(seen.contains("mountain.peak") && seen.contains("mountain.buffer"));
+            REQUIRE(!seen.contains("alpine.summit") && !seen.contains("mountain.base") &&
+                    !seen.contains("mountain.stop") && !seen.contains("mountain.loaded"));
             REQUIRE(!seen.contains("alpine.lodge") && !seen.contains("alpine.tray") &&
                     !seen.contains("mountain.tray"));
             REQUIRE(!seen.contains("alpine.approach") && !seen.contains("alpine.extension"));
@@ -268,7 +270,7 @@ void repeatPlacement() {
     REQUIRE(s.retrieve("short", first) && s.preview().valid);
     s.press("lmb", false, true);
     REQUIRE(s.preview().object.key.empty() && s.layout().objects.size() == start + 2);
-    for (const auto& key : {"tower", "metric.tower", "mountain.base", "alpine.end", "alpine.hill", "alpine.summit",
+    for (const auto& key : {"tower", "metric.tower", "mountain.peak", "alpine.end", "alpine.hill", "alpine.ridge",
                             "incline.mountain"}) {
         Sandbox repeated(room);
         lookAt(repeated, {240, 250, 0});

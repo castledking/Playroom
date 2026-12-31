@@ -373,7 +373,7 @@ TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
     const double lead = railFamily(def.key) == def.key && points && sharedLead ? halfRun : 0.;
     for (int i = 0; i < int(def.paths.size()); ++i) {
         const auto& path = def.paths[i];
-        const bool high = def.key == "mountain.stop" || raised || ramp || isBridge(def.key) ||
+        const bool high = mountainStop(def.key) || raised || ramp || isBridge(def.key) ||
                           path.sample(0).pos.z >= metric::rise - .001;
         // The curved arms of a T own the sockets on both sides of the through line.
         const bool through = tee && i == 2;
