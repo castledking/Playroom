@@ -229,11 +229,13 @@ void bridgePiers(Kit& kit, double x) {
     }
 }
 
+constexpr unsigned strutBody = 0xd6d5c9, strutCollar = 0xbdbfb6, strutTop = 0xe0e0d7;
+
 Shapes trestle(bool classic) {
     Kit kit;
-    const unsigned body = classic ? teal : 0xd6d5c9;
-    const unsigned collar = classic ? blue : 0xbdbfb6;
-    const unsigned top = classic ? amber : 0xe0e0d7;
+    const unsigned body = classic ? teal : strutBody;
+    const unsigned collar = classic ? blue : strutCollar;
+    const unsigned top = classic ? amber : strutTop;
     // Only the thin saddle spans the two posts. The locomotive roof reaches
     // 10.55 cm including its rail offset, so keep the entire passage clear.
     kit.box({0, 0, railRise - .42}, {3.2, 2 * columnOffset, .84}, top, 0, 0, 0, true);
@@ -560,6 +562,17 @@ Shapes trackShapes(const std::string& key, int branch, bool raised, unsigned pie
                                                   : (gray       ? 0xcdd8dd
                                                      : elevated ? mint
                                                                 : pale);
+        if (floorRamp(key)) {
+            // Short slices give the tapered lip a selectable collision shape
+            // without burying pitched boxes in the floor.
+            for (int i = 0; i < 10; ++i) {
+                const double dx = floorRampRun / 10, x = (i + .5) * dx;
+                const double h = railTop * (.04 + .96 * rampScale(x));
+                kit.box({x, 0, h / 2}, {dx, railWidth, h}, gray ? 0x78848d : 0xc7894b, 0, 0, 0, true);
+                kit.parts.back().trackProxy = kit.parts.back().roadbed = true;
+            }
+            continue;
+        }
         roadbed(kit, path, path.to < 0 ? def.bufferLength : 0,
                 gray       ? 0x78848d
                 : elevated ? teal
@@ -676,18 +689,22 @@ Shapes vehicleShapes(bool motor) {
     return kit.parts;
 }
 
-Shapes mountainPlatform() {
+Shapes mountainPlatform(bool gray) {
     using namespace toyart;
     Kit kit;
     constexpr double h = metric::plinth;
+    const unsigned rim = gray ? strutBody : teal;
+    const unsigned body = gray ? strutCollar : 0x145d48;
+    const unsigned pad = gray ? strutTop : 0xcac6ab;
+    const unsigned rib = gray ? strutBody : 0x218567;
     // A low moulded plinth with two stone pads matching the trestle feet.
-    kit.box({0, 0, .43}, {8.4, 21, .86}, teal, 0, 0, 0, true);
-    kit.box({0, 0, h / 2}, {7.65, 20.4, h - .8}, 0x145d48, 0, 0, 0, true);
-    kit.box({0, 0, h - .75}, {8.25, 20.85, .85}, teal, 0, 0, 0, true);
+    kit.box({0, 0, .43}, {8.4, 21, .86}, rim, 0, 0, 0, true);
+    kit.box({0, 0, h / 2}, {7.65, 20.4, h - .8}, body, 0, 0, 0, true);
+    kit.box({0, 0, h - .75}, {8.25, 20.85, .85}, rim, 0, 0, 0, true);
     for (double side : {-1., 1.}) {
-        kit.box({0, side * columnOffset, h - .17}, {5.65, 5.65, .34}, 0xcac6ab, 0, 0, 0, true);
+        kit.box({0, side * columnOffset, h - .17}, {5.65, 5.65, .34}, pad, 0, 0, 0, true);
         for (int i = -2; i <= 2; ++i) {
-            kit.box({side * 3.82, i * 3.7, h / 2}, {.48, 1.64, 3.34}, 0x218567);
+            kit.box({side * 3.82, i * 3.7, h / 2}, {.48, 1.64, 3.34}, rib);
         }
     }
     return kit.parts;

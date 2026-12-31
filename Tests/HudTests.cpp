@@ -97,6 +97,7 @@ void physicalTotes(double aspect) {
         }
         if (category == "track") {
             REQUIRE(seen.contains("curve") && seen.contains("left") && seen.contains("right"));
+            REQUIRE(seen.contains("ramp.floor") && seen.contains("gray.ramp.floor"));
         } else if (category == "trains") {
             REQUIRE(seen.contains("engine") && seen.contains("car"));
             REQUIRE(seen.contains("silver.engine") && seen.contains("silver.coach"));
@@ -112,7 +113,9 @@ void physicalTotes(double aspect) {
                     !seen.contains("mountain.tray"));
             REQUIRE(!seen.contains("alpine.approach") && !seen.contains("alpine.extension"));
             REQUIRE(!seen.contains("alpine.ramp") && !seen.contains("mountain.ramp"));
-            REQUIRE(seen.contains("metric.plinth"));
+            REQUIRE(seen.contains("metric.plinth") && seen.contains("metric.plinth.gray"));
+            REQUIRE(seen.contains("metric.grand.hall") && !seen.contains("metric.grand.station") &&
+                    !seen.contains("grand.station"));
         }
     }
     REQUIRE(s.save() == original);
@@ -200,6 +203,83 @@ void filtersAndStorage() {
     REQUIRE(iconAt(stored, 0).key == "phone");
     point(s, region(stored, UiAction::Choose, 0));
     REQUIRE(s.preview().object.id == phone);
+}
+
+void elevationFilter() {
+    Sandbox s;
+    const auto original = s.save();
+    s.press("tab");
+    const auto first = s.frame(wide);
+    const auto check = region(first, UiAction::ToggleMetricSupports);
+    REQUIRE(std::any_of(first.hud.begin(), first.hud.end(),
+                        [](const Ink& ink) { return ink.text == "Show 10.2cm supported objects"; }));
+    REQUIRE(check.y >= region(first, UiAction::Category).y + region(first, UiAction::Category).h);
+    REQUIRE(check.y + check.h <= region(first, UiAction::Choose).y);
+    s.press("end");
+    point(s, check);
+    REQUIRE(region(s.frame(wide), UiAction::Choose).index == 0);
+    std::set<std::string> keys;
+    for (;;) {
+        const auto page = s.frame(wide);
+        for (const auto& action : page.controls) {
+            if (action.action == UiAction::Choose) {
+                REQUIRE(keys.insert(iconAt(page, action.index).key).second);
+            }
+        }
+        if (std::none_of(page.controls.begin(), page.controls.end(),
+                         [](const auto& action) { return action.action == UiAction::Next; })) {
+            break;
+        }
+        point(s, region(page, UiAction::Next));
+    }
+    for (const std::string key : {"bridge", "bridge.blue", "bridge.red", "bridge.rainbow", "tower",
+                                  "hill.straight", "hill.curve", "grand.hall", "strut", "support", "incline"}) {
+        REQUIRE(keys.contains(key) && !keys.contains("metric." + key));
+    }
+    for (const auto* key : {"metric.left", "metric.right", "alpine.end", "alpine.hill", "alpine.ridge",
+                            "grand.station", "metric.grand.station"}) {
+        REQUIRE(!keys.contains(key));
+    }
+    for (const auto* key : {"metric.curve", "metric.jumbo", "alpine.truck", "mountain.peak", "incline.mountain",
+                            "metric.plinth", "metric.plinth.gray"}) {
+        REQUIRE(keys.contains(key));
+    }
+    s.press("escape");
+    s.press("tab");
+    point(s, region(s.frame(wide), UiAction::Category, 3));
+    for (char c : std::string("clock tower")) {
+        s.press(c == ' ' ? "space" : std::string(1, c));
+    }
+    REQUIRE(iconAt(s.frame(wide), 0).key == "tower");
+    point(s, check);
+    REQUIRE(iconAt(s.frame(wide), 0).key == "metric.tower");
+    REQUIRE(s.save() == original);
+}
+
+void straightCatalogue() {
+    Sandbox s;
+    for (const std::string prefix : {"", "gray "}) {
+        s.press("tab");
+        point(s, region(s.frame(wide), UiAction::Category, 1));
+        for (char c : prefix + "straight") {
+            s.press(c == ' ' ? "space" : std::string(1, c));
+        }
+        const auto page = s.frame(wide);
+        const std::map<double, std::string> expected{{7.62, "Short straight"},     {10, "Half straight"},
+                                                     {15.24, "Standard straight"}, {20, "Medium straight"},
+                                                     {22.86, "Long straight"},     {40, "Extra-long straight"}};
+        std::set<double> lengths;
+        for (int i = 0; i < int(expected.size()); ++i) {
+            const auto& item = iconAt(page, i);
+            const auto& def = rails().at(item.key);
+            const double run = std::round(def.paths[0].length * 100) / 100;
+            REQUIRE(expected.contains(run) && lengths.insert(run).second);
+            REQUIRE(grayTrack(item.key) == !prefix.empty());
+            REQUIRE(item.label == (prefix.empty() ? "" : "Gray ") + expected.at(run));
+            REQUIRE(hasRaisedVariant(item.key));
+        }
+        s.press("escape");
+    }
 }
 
 void renderCatalogue() {
@@ -484,6 +564,8 @@ int main() {
     }
     keyboardAndPages();
     filtersAndStorage();
+    elevationFilter();
+    straightCatalogue();
     renderCatalogue();
     repeatPlacement();
     wheelSpeed();

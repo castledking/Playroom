@@ -59,7 +59,9 @@ flat in vec3 extent;
 uniform vec3 eye;
 uniform int shape;
 uniform sampler2DShadow sunMap;
-uniform vec3 roomSize, mainLight, wingLight, closetLight, windowLight, deskLight;
+uniform vec3 roomSize, mainLight, wingLight, closetLight, windowLight;
+uniform vec3 lampLights[8];
+uniform int lampCount;
 uniform vec2 corner;
 uniform vec4 preview;
 out vec4 color;
@@ -89,7 +91,7 @@ float pointLight(vec3 delta, vec3 n, float radius) {
     return max(0.,dot(n,normalize(delta)))/(1.+dot(delta,delta)/(radius*radius));
 }
 vec4 jadePane(vec3 V, vec3 n) {
-    // Coordinates and light sources are in the lamp's frame, even on a rotated desk.
+    // Coordinates and light sources are in the lamp's frame.
     vec3 bulb = vec3(abs(local.x)-11.7,local.y,local.z-34.15);
     float warmth=1./(1.+dot(bulb,bulb)/135.);
     float u=abs(albedoTint.x/albedoTint.z-.5), v=albedoTint.y;
@@ -143,12 +145,13 @@ void main() {
     occlusion *= .79+.21*smoothstep(0.,32.,walls.x+walls.y);
     float lamp=pointLight(mainLight-world,n,240.);
     float wing=pointLight(wingLight-world,n,158.);
-    float desk=pointLight(deskLight-world,n,55.);
+    float jade=0.;
+    for (int i=0; i<lampCount; ++i) jade+=pointLight(lampLights[i]-world,n,55.);
     float closet=pointLight(closetLight-world,n,90.);
     float window=pointLight(windowLight-world,n,158.);
     vec3 warmth=vec3(1.,.90,.76);
     vec3 lit=vec3(.41,.405,.405)+n.z*.055;
-    lit += warmth*(lamp*.57+wing*.34+closet*.75+desk*.68);
+    lit += warmth*(lamp*.57+wing*.34+closet*.75+jade*.68);
     lit += vec3(.83,.92,1.)*window*.61;
     lit += warmth*facing*light*(.43+spill*1.1);
     if (world.x < corner.x) lit -= vec3(.07)*smoothstep(1.,25.,world.y-corner.y);

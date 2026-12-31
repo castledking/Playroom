@@ -14,7 +14,6 @@ struct Shape {
     bool roadbed = false;   // reserve headroom for a passing train
     bool shelf = false;     // usable horizontal surface of a built-in ledge
     bool trackProxy = false; // collision geometry replaced by the swept surface for rendering
-    bool lampProxy = false; // simpler shade and base for placement and the SDL client
     bool chassis = false; // wheelsets and couplers follow the rails without body roll
 };
 using Shapes = std::vector<Shape>;
@@ -43,8 +42,8 @@ struct Room : RoomOptions {
     Vec3 phoneSpot() const { return {(depth + recessDepth) / 2, width - ledgeDepth / 2, ledgeHeight()}; }
     double futonY() const { return .38 * width; }
     Vec3 windowLight() const { return {depth - 84, futonY(), 165}; }
-    static constexpr Vec3 deskLamp{51, -11, 75};
-    static constexpr Vec3 deskLight = deskLamp + Vec3{0, 8, 30};
+    static constexpr Vec3 deskLamp{51, -11, 75}; // original position relative to the writing desk
+    static constexpr Vec3 lampLight{0, 8, 30};   // relative to the lamp base
     static constexpr double clockX = 94;
     double shortWall() const { return width - recessWidth; }
     double closetX() const { return recessDepth / 2; }
@@ -98,5 +97,5 @@ const Shapes& rainbowLights();
 Shapes vehicleShapes(bool motor);
 Shapes supportShapes();
 Shapes strutShapes();
-Shapes mountainPlatform();
+Shapes mountainPlatform(bool gray);
 } // namespace play

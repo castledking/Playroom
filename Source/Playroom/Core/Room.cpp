@@ -30,10 +30,11 @@ struct Model {
 Shapes desk() {
     Model m;
     // Salvaged plank top, apron, stretchers and a four-drawer pedestal.
-    m.block({0, 0, 72}, {148, 70, 5}, oak);
+    // A continuous support surface keeps the lamp level even over a plank seam.
+    m.block({0, 0, 72.25}, {148, 70, 5.5}, oak);
     constexpr unsigned boards[] = {0xad6c3d, 0xb87847, 0xac7148, 0xb87540};
     for (int i = 0; i < 4; ++i) {
-        m.trimBox({0, -26.25 + i * 17.5, 74.75}, {148, 17.3, .5}, boards[i]);
+        m.trimBox({0, -26.25 + i * 17.5, 74.8}, {148, 17.3, .5}, boards[i]);
     }
     m.trimBox({0, 35, 73}, {147, 1, 1}, 0xd2965c);
     m.block({0, -29, 60}, {140, 5, 19}, walnut);
@@ -61,12 +62,20 @@ Shapes desk() {
     }
     m.drum({-10, 6, 76.1}, {4.5, 4.5, .1}, gold);
     m.trimBox({-9, 11, 76.5}, {16, 1, 1}, gold, 32);
-    // The lamp stays with the desk. Use a small stepped silhouette for
-    // collision, selection and the translucent preview of the assembly.
-    const Vec3 lamp = Room::deskLamp;
+    m.drum({-57, -18, 81}, {9, 9, 12}, 0x46667e);
+    for (int i = 0; i < 4; ++i) {
+        m.drum({-60 + i * 2., -18, 87}, {.9, .9, 15. + i}, i % 2 ? red : gold, 7 - i * 5.);
+        m.oval({-61. + i * 2.65, -18, 95. + .5 * i}, {1, 1, 1.5}, cream);
+    }
+    return m.parts;
+}
+
+// The lamp base is the local origin. Renderers replace this silhouette with
+// the detailed fixture, while pickup, placement and catalogue icons use it directly.
+Shapes tableLamp() {
+    Model m;
     auto lampPart = [&](double z, double diameter, double height, unsigned color) {
-        m.drum(lamp + Vec3{0, 0, z}, {diameter, diameter, height}, color);
-        m.parts.back().lampProxy = true;
+        m.drum({0, 0, z}, {diameter, diameter, height}, color);
         m.parts.back().solid = true;
     };
     lampPart(1.5, 21, 3, 0x593c2a);
@@ -77,11 +86,6 @@ Shapes desk() {
         lampPart(37 + i * 2, 39. - i * (3. + .56 * i), 2, i % 2 ? 0x77993f : 0x85a74b);
     }
     lampPart(50.5, 3, 5, 0x634530);
-    m.drum({-57, -18, 81}, {9, 9, 12}, 0x46667e);
-    for (int i = 0; i < 4; ++i) {
-        m.drum({-60 + i * 2., -18, 87}, {.9, .9, 15. + i}, i % 2 ? red : gold, 7 - i * 5.);
-        m.oval({-61. + i * 2.65, -18, 95. + .5 * i}, {1, 1, 1.5}, cream);
-    }
     return m.parts;
 }
 
@@ -695,7 +699,8 @@ Room makeRoom(double depth, double width, double height, RoomOptions options) {
         r.items.push_back({key, label, "Furniture", std::move(shapes)});
         r.objects.push_back({key, {at, yaw}});
     };
-    furnish("desk", "Pine writing desk", desk(), {writing, 38, 0});
+    const Vec3 deskSpot{writing, 38, 0};
+    furnish("desk", "Pine writing desk", desk(), deskSpot);
     furnish("games", "Board game shelf", games(), {120, 21, 0});
     furnish("futon", "Denim futon", futon(), {d - 51, couch, 0});
     const Vec3 recordsSpot{corner + 55, w - r.ledgeDepth - 55, 0};
@@ -711,6 +716,7 @@ Room makeRoom(double depth, double width, double height, RoomOptions options) {
     r.items.push_back({"bear", "Teddy bear", "Toys", teddy()});
     r.objects.push_back({"bear", {{120, 20, 66}, 17}});
     furnish("phone", "Rotary telephone", rotaryPhoneShapes(), r.phoneSpot());
+    furnish("desk.lamp", "Jade table lamp", tableLamp(), deskSpot + Room::deskLamp);
     // Keep these keys for existing layouts and optional catalogue use.
     r.items.push_back({"chair", "Pine desk chair", "Furniture", chair()});
     r.items.push_back({"floorlamp", "Brass reading lamp", "Furniture", floorLamp()});

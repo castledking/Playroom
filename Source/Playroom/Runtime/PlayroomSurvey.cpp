@@ -27,9 +27,16 @@ FPlayroomSurvey::FPlayroomSurvey(const play::Room& Room)
     : Width(Room.width), Depth(Room.depth)
 {
     const double X = Room.closetX(), Y = Room.shortWall();
-    const auto Lamp = Room.objects.front().pose.world(play::Room::deskLamp);
     const auto Phone = Room.phoneSpot();
-    Views.Add({TEXT("Lamp"), {{Lamp.x - 8, Lamp.y + 93, Lamp.z + 29}, -85, -1, 67}});
+    for (const auto& Item : Room.objects)
+    {
+        if (Item.key == "desk.lamp")
+        {
+            const auto Lamp = Item.pose.pos;
+            Views.Add({TEXT("Lamp"), {{Lamp.x - 8, Lamp.y + 93, Lamp.z + 29}, -85, -1, 67}});
+            break;
+        }
+    }
     Views.Add({TEXT("Phone"), {{Phone.x + 14, Phone.y - 48, Phone.z + 46}, 105, -37, 50}});
     Views.Add({TEXT("Ledge"), {{Phone.x, Width - 403, 152}, 90, -3, 90}});
     Views.Add({TEXT("Futon"), {{Depth - 401, Room.futonY() - 43, 132}, 7, -3, 80}});

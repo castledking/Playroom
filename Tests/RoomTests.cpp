@@ -120,6 +120,47 @@ void testFurniture(const Room& room) {
     REQUIRE(objects.at(1).pose.pos.y < 45 && objects.at(2).pose.pos.x < objects.at(1).pose.pos.x);
 }
 
+void testTableLamp(Room room) {
+    const auto desk = room.objects.front().pose;
+    room.spawn = desk.world({0, 190, 0});
+    Sandbox s(room);
+    const Vec3 original = desk.world(Room::deskLamp);
+    aim(s, original + Vec3{0, 0, 38});
+    const Id lamp = s.focus().id;
+    REQUIRE(s.layout().get(lamp) && s.layout().get(lamp)->key == "desk.lamp");
+    REQUIRE(s.store(1));
+    REQUIRE(s.layout().get(lamp) && s.layout().get(lamp)->pose.pos.z == 0);
+    s.undo();
+    REQUIRE((s.layout().get(lamp)->pose.pos - original).length() < .001);
+
+    s.press("e");
+    REQUIRE(s.preview().object.id == lamp);
+    const Vec3 floorSpot = desk.world({82, 120, 0});
+    aim(s, floorSpot);
+    REQUIRE(s.place());
+    REQUIRE((s.layout().get(lamp)->pose.pos - floorSpot).length() < .01);
+    REQUIRE(s.layout().get(1) && (s.layout().get(1)->pose.pos - desk.pos).length() < .001);
+    REQUIRE(s.store(lamp));
+    const auto stored = s.save();
+    REQUIRE(s.load(stored) && s.save() == stored && !s.layout().get(lamp));
+    s.press("l");
+    s.press("enter");
+    REQUIRE(s.preview().object.id == lamp);
+    aim(s, original);
+    REQUIRE(s.focus().id == 1 && s.place());
+    REQUIRE((s.layout().get(lamp)->pose.pos - original).length() < .01);
+    s.press("tab");
+    for (char letter : std::string("jade")) {
+        s.press(std::string(1, letter));
+    }
+    s.press("enter");
+    REQUIRE(s.preview().object.key == "desk.lamp");
+    aim(s, floorSpot);
+    REQUIRE(s.place());
+    REQUIRE(s.layout().objects.rbegin()->second.key == "desk.lamp");
+    REQUIRE(s.layout().objects.rbegin()->first != lamp);
+}
+
 void testLedge(Room room) {
     const Vec3 middle{(room.depth + room.recessDepth) / 2, room.width - room.ledgeDepth / 2, room.ledgeHeight()};
     room.spawn = {middle.x, middle.y - 125, 0};
@@ -356,6 +397,7 @@ int main() {
     testDoorAndTote(room);
     testDoorWhileFlying(room);
     testFurniture(room);
+    testTableLamp(room);
     testLedge(room);
     testCeilings(room);
     testUnderStairs(room);

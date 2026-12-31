@@ -13,7 +13,7 @@ set(core Source/Playroom/Core)
 add_library(playroom_core STATIC
     ${core}/Rail.cpp ${core}/TrackMesh.cpp ${core}/Room.cpp ${core}/RotaryPhone.cpp ${core}/Toys.cpp ${core}/Mountain.cpp ${core}/TunnelHill.cpp ${core}/Sandbox.cpp
     ${core}/CityCenter.cpp ${core}/GrandStation.cpp ${core}/Express.cpp
-    ${core}/Selection.cpp ${core}/Placement.cpp ${core}/Interface.cpp ${core}/GameMenu.cpp ${core}/Autosave.cpp ${core}/Hud.cpp ${core}/ItemIcon.cpp ${core}/Layout.cpp)
+    ${core}/Selection.cpp ${core}/Placement.cpp ${core}/Truck.cpp ${core}/Interface.cpp ${core}/GameMenu.cpp ${core}/Autosave.cpp ${core}/Hud.cpp ${core}/ItemIcon.cpp ${core}/Layout.cpp)
 target_include_directories(playroom_core PUBLIC ${core})
 if(NOT MSVC)
     target_compile_options(playroom_core PRIVATE -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti)
@@ -27,7 +27,7 @@ target_link_libraries(MakeGrandTourWeb PRIVATE playroom_core)
 include(CTest)
 if(BUILD_TESTING)
     add_test(NAME WebTourLayout COMMAND MakeGrandTourWeb "${CMAKE_CURRENT_SOURCE_DIR}/Examples/GrandTourWeb.bin")
-    foreach(test AlpineTests RailTests ForkTests CityRailTests LegacyRailTests StructureClearanceTests TrackMeshTests HudTests AutosaveTests LedgeTests SelectionTests SandboxTests VehicleTests TowerSaveTests InventoryTests RoomTests RoomSaveTests)
+    foreach(test AlpineTests RailTests ForkTests CityRailTests LegacyRailTests StructureClearanceTests TrackMeshTests HudTests AutosaveTests LedgeTests SelectionTests SandboxTests TruckTests VehicleTests TowerSaveTests InventoryTests RoomTests RoomSaveTests)
         add_executable(${test} Tests/${test}.cpp)
         target_link_libraries(${test} PRIVATE playroom_core)
         add_test(NAME ${test} COMMAND ${test})

@@ -10,15 +10,13 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
     const auto cm = [](double n) { return std::to_string(int(n)) + " cm"; };
     const auto angle = [](double n) { return std::to_string(int(n)) + "°"; };
     static const std::map<std::string, Caption> captions{
-        {"metric.short", {"Short straight", "7.62 cm"}},
-        {"metric.standard", {"Standard straight", "15.24 cm"}},
-        {"metric.extra", {"Extra-long straight", "22.86 cm"}},
         {"metric.curve", {"Standard curve", "90° · R15.24"}},
         {"metric.jumbo", {"Jumbo curve", "90° · R22.86"}},
         {"metric.incline", {"Straight incline", "38.1 cm · 10.2 cm rise"}},
         {"metric.left", {"Left incline", "90° · 10.2 cm rise"}},
         {"metric.right", {"Right incline", "90° · 10.2 cm rise"}},
-        {"metric.plinth", {"Mountain platform", "5.4 cm · Strut base"}},
+        {"metric.plinth", {"Mountain platform", "5.4 cm · Elevated support"}},
+        {"metric.plinth.gray", {"Gray mountain platform", "5.4 cm · Gray strut"}},
         {"mountain.peak", {"Mountain base", "Center joint · 36 cm"}},
         {"mountain.loaded", {"Mountain base", "Crate in tray"}},
         {"mountain.buffer", {"Mountain end stop", "Green · 16 cm"}},
@@ -31,6 +29,7 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"alpine.approach", {"Legacy lower ramp", "Hill arch to lodge"}},
         {"alpine.extension", {"Legacy upper ramp", "20.4 to 36 cm"}},
         {"alpine.ramp", {"Legacy direct ramp", "Lodge · 20.4 cm rise"}},
+        {"ramp.floor", {"Floor ramp", "Truck · Ground only"}},
         {"alpine.end", {"Mountain curl", "Ground · End stop"}},
         {"alpine.curl", {"Mountain curl", "Ground · Open end"}},
         {"alpine.hill", {"Mountain hill", "Tunnel · 1 level"}},
@@ -52,9 +51,6 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"parallel.left", {"Parallel fork L", "20 cm left"}},
         {"parallel.right", {"Parallel fork R", "20 cm right"}},
         {"bridge.rainbow", {"Rainbow bridge", "Train lights · 40 cm"}},
-        {"short", {"Short straight", cm(shortRun)}},
-        {"long", {"Long straight", cm(longRun)}},
-        {"half", {"Half straight", cm(halfRun)}},
         {"left", {"Left switch", angle(curveDegrees) + " branch"}},
         {"right", {"Right switch", angle(curveDegrees) + " branch"}},
         {"crossing", {"Crossing", cm(longRun)}},
@@ -85,6 +81,14 @@ Sandbox::Caption Sandbox::describe(const Item& item) {
         {"car", {"Passenger carriage", "Couples to train"}}};
     const auto family = railFamily(item.key);
     const auto profile = railProfile(item.key);
+    if (const auto* size = straightSize(profile)) {
+        auto length = std::to_string(size->run);
+        length.erase(length.find_last_not_of('0') + 1);
+        if (length.back() == '.') {
+            length.pop_back();
+        }
+        return {item.label, length + " cm"};
+    }
     const bool scaled = profile.starts_with("metric.") && !captions.count(profile);
     const auto found = captions.find(scaled ? mouldKey(profile) : profile);
     Caption result = found == captions.end() ? Caption{item.label, item.category} : found->second;
@@ -109,9 +113,9 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
     const bool trainTray = list && group == "trains" && count <= 2;
     // Collapse unused rows in short result lists, but keep page controls
     // fixed across a multi-page catalogue, including its final page.
-    constexpr double gridHeight = 681, rowPitch = 155;
+    constexpr double gridHeight = 711, rowPitch = 155;
     const int cardRows = (std::min(count, pageSize) + columns - 1) / columns;
-    const double listHeight = trainTray || !count ? 438 : gridHeight - (pageSize / columns - cardRows) * rowPitch;
+    const double listHeight = trainTray || !count ? 468 : gridHeight - (pageSize / columns - cardRows) * rowPitch;
     const double w = list ? 964 : help ? 852 : 448;
     const double h = list ? listHeight : help ? 660 : 158 + 50 * count;
     const double x = (width - w) / 2, y = (height - (list ? gridHeight : h)) / 2;
@@ -240,16 +244,33 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
         p.center(a, y + 111, tabWidth - 4, 23, names[i], activeTab ? white : muted);
         target(a, y + 102, tabWidth - 4, 41, UiAction::Category, i);
     }
+    const double checkX = x + w - 320, checkY = y + 154;
+    const bool overCheck = hovered(UiAction::ToggleMetricSupports);
+    p.box(x + 24, checkY + 10, checkX - x - 40, 1, line);
+    p.box(checkX, checkY, 22, 22, showMetricSupports || overCheck ? jade : muted, 5);
+    if (showMetricSupports) {
+        // Use the same check mark on renderers with and without symbol fonts.
+        for (int i = 0; i <= 4; ++i) {
+            p.box(checkX + 4 + i, checkY + 9 + i, 3, 3, white, 1.5);
+        }
+        for (int i = 1; i <= 8; ++i) {
+            p.box(checkX + 8 + i, checkY + 13 - i, 3, 3, white, 1.5);
+        }
+    } else {
+        p.box(checkX + 2, checkY + 2, 18, 18, white, 3);
+    }
+    p.label(checkX + 30, checkY, 266, 22, "Show 10.2cm supported objects", overCheck ? jade : deep);
+    target(checkX - 5, checkY - 7, 301, 36, UiAction::ToggleMetricSupports);
     if (!count) {
-        const bool storage = group == "library" && filter.empty();
-        const double middle = y + (h + 87) / 2;
+        const bool storage = group == "library" && filter.empty() && showMetricSupports;
+        const double middle = y + (h + 137) / 2;
         if (auto bin = catalogue.find("bin.misc"); bin != catalogue.end()) {
             p.icon(x + w / 2 - 53, middle - 99, 106, bin->second);
         }
         p.center(x, middle + 13, w, 32, storage ? "Nothing in storage yet" : "No matching toys", deep);
         p.center(x, middle + 55, w, 23,
                  storage ? "Aim at an object and press Delete to store it."
-                         : "Clear the search or try another category.",
+                         : "Check the filters or try another category.",
                  muted, false);
     }
     const double cardW = trainTray ? 451 : 296, cardH = trainTray ? 202 : 144;
@@ -260,7 +281,7 @@ void Sandbox::drawMenu(Frame& out, double width, double height) const {
         const bool focusCard = row == i;
         const double origin = count < columns ? (w - count * cardW - (count - 1) * 14) / 2 : 24;
         const double a = x + origin + (local % columns) * (cardW + 14);
-        const double b = y + 158 + (local / columns) * rowPitch;
+        const double b = y + 188 + (local / columns) * rowPitch;
         p.box(a, b + 2, cardW, cardH, 0x6b4a1f, 15, .12);
         p.box(a, b, cardW, cardH, focusCard ? amber : line, 15);
         const int inset = focusCard ? 3 : 1;
@@ -314,7 +335,8 @@ void Sandbox::hud(Frame& out, double width, double height) const {
     }
     Paint p{out};
     const double cx = width / 2, cy = height / 2;
-    const std::string mode = watch == 1   ? "Following"
+    const std::string mode = driving()    ? "Driving"
+                             : watch == 1 ? "Following"
                              : watch == 2 ? "In the cab"
                              : fly        ? "Build camera"
                              : crouched   ? "Crouching"
@@ -382,11 +404,16 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             status += "  ·  Free";
         }
         accent = ghost.valid ? mint : 0xffa688;
-        hints = {{"LMB", "Place"}, {"Q R", ghost.object.vehicle() ? "Flip" : "Rotate"}, {"Wheel", "Reach"}};
+        hints = {{"LMB", "Place"},
+                 {"Q R", ghost.object.vehicle() && !ghost.object.onFloor() ? "Flip" : "Rotate"},
+                 {"Wheel", "Reach"}};
         if (paste.empty() && canFlipTrack(ghost.object.key)) {
             hints.push_back({"X", isIncline(ghost.object.key) ? (flipped ? "Climb" : "Descend") : "Flip"});
         }
-        if (ghost.object.rail() || ghost.object.strut()) {
+        if (ghost.valid && cargoTruck(ghost.object.key)) {
+            status = ghost.object.onFloor() ? "Floor" : "On track";
+        }
+        if ((ghost.object.rail() && !groundOnly(ghost.object.key)) || ghost.object.strut()) {
             hints.push_back({"PgUp/Dn", "Height"});
         }
         if (paste.empty() && !cargoSource && !ghost.object.id) {
@@ -417,7 +444,19 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             while (motor && motor->parent) {
                 motor = state.get(motor->parent);
             }
-            if (motor && motor->motor()) {
+            if (driving()) {
+                status = std::string(o->onFloor() ? "Floor" : "On track") + "  ·  " +
+                         std::to_string(std::lround(driveSpeed)) + " cm/s";
+                hints = {{"W S", "Drive / reverse"},
+                         {"Shift", "Slow"},
+                         {"Alt", "Fast"},
+                         {"V", "Camera"},
+                         {"Esc", "Park"}};
+                hints.insert(hints.begin() + 1, o->onFloor() ? Hint{"A D", "Steer"} : Hint{"T", "Auto motor"});
+            } else if (o->onFloor()) {
+                status = "Parked";
+                hints = {{"M", "Drive"}, {"RMB", "Options"}};
+            } else if (motor && motor->motor()) {
                 status = motor->running ? "Running" : "Stopped";
                 if (motor->running) {
                     const double grade = graph.sample(motor->at).tangent.z * (motor->speed < 0 ? -1 : 1);
@@ -437,6 +476,9 @@ void Sandbox::hud(Frame& out, double width, double height) const {
                          {watch || hit.id ? "Wheel" : "+ / -", "Speed"},
                          {"K", o->parent ? "Uncouple" : "Couple"},
                          {"V", "Camera"}};
+                if (cargoTruck(motor->key)) {
+                    hints.insert(hints.begin(), {"M", "Drive"});
+                }
                 if (watch) {
                     hints.push_back({"Esc", "Exit"});
                 }
@@ -446,7 +488,7 @@ void Sandbox::hud(Frame& out, double width, double height) const {
             }
             if (hit.id && !watch) {
                 hints.push_back({"E", "Pick up"});
-                if (o->key == "alpine.truck") {
+                if (o->key == "alpine.truck" && !o->onFloor()) {
                     hints.push_back({"RMB", "Unload"});
                 }
                 hints.push_back({"Ctrl Shift click", "Whole train"});

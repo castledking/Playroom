@@ -4,13 +4,11 @@ namespace play {
 namespace {
 constexpr double seam = 0.001; // centimetres and degrees
 constexpr double oldRadius = 38.;
-constexpr const char* grayProfiles[]{"half",          "short",           "long",           "curve",
-                                     "left",          "right",           "crossing",       "crossing.compact",
-                                     "stop",          "curve.90",        "curve.long.45",  "curve.long.90",
-                                     "fork.left",     "fork.right",      "fork.t",         "fork.y",
-                                     "parallel.left", "parallel.right",  "curve.tight.90", "fork.three",
-                                     "metric.short",  "metric.standard", "metric.extra",   "metric.curve",
-                                     "metric.jumbo"};
+constexpr const char* grayProfiles[]{
+    "curve",          "left",       "right",         "crossing",      "crossing.compact",
+    "stop",           "curve.90",   "curve.long.45", "curve.long.90", "fork.left",
+    "fork.right",     "fork.t",     "fork.y",        "parallel.left", "parallel.right",
+    "curve.tight.90", "fork.three", "metric.curve",  "metric.jumbo",  "ramp.floor"};
 bool changedFamily(const std::string& key) {
     return key == "curve" || key == "left" || key == "right" || key == "hill.curve" || key == "incline.left" ||
            key == "incline.right" || key == "incline.mountain";
@@ -148,7 +146,8 @@ std::string railFamily(const std::string& key) {
 std::string railProfile(const std::string& key) {
     if (key.starts_with("gray.")) {
         const auto profile = key.substr(5);
-        if (std::find(std::begin(grayProfiles), std::end(grayProfiles), profile) != std::end(grayProfiles)) {
+        if (straightSize(profile) ||
+            std::find(std::begin(grayProfiles), std::end(grayProfiles), profile) != std::end(grayProfiles)) {
             return profile;
         }
     }
@@ -251,9 +250,10 @@ std::map<std::string, RailDef>& registry() {
     static auto defs = [] {
         std::map<std::string, RailDef> result;
         auto add = [&](RailDef def) { result.emplace(def.key, std::move(def)); };
-        add(straight("half", halfRun));
-        add(straight("short", shortRun));
-        add(straight("long", longRun));
+        for (const auto& size : straightSizes) {
+            add(straight(size.key, size.run));
+            add(straight(std::string("gray.") + size.key, size.run));
+        }
         add(straight("bridge", longRun));
         add(straight("bridge.red", longRun));
         add(straight("bridge.blue", longRun));
@@ -300,8 +300,7 @@ std::map<std::string, RailDef>& registry() {
         const Vec3 e{half, -half, railRise}, f{half, half, railRise};
         add({"grand.station", {{a, 180}, {b, 0}, {c, 180}, {d, 0}, {e, -90}, {f, 90}},
              {line(0, 1, a, b), line(2, 3, c, d), line(4, 5, e, f)}});
-        // Open portals use ordinary movable rails. Keep all original indices on
-        // the bundled station until the player releases its two platform lines.
+        // Keep the old indices above for validating links before load-time migration.
         add({"grand.hall", {{e, -90}, {f, 90}}, {line(0, 1, e, f)}});
         // Retain the middle diamond's original path and socket indices for saves.
         // The ground arch still spans an independent line.
@@ -320,10 +319,8 @@ std::map<std::string, RailDef>& registry() {
             def.key = legacyKey(def.key);
             add(std::move(def));
         }
+        add({"ramp.floor", {{{}, 180}}, {line(0, -1, {}, {floorRampRun, 0, 0})}});
         add({"stop", {{{}, 180}}, {line(0, -1, {}, {12, 0, 0})}, -1, 8});
-        add(straight("metric.short", metric::module));
-        add(straight("metric.standard", metric::straight));
-        add(straight("metric.extra", metric::extra));
         add(bend("metric.curve", 90, 0, metric::standardRadius));
         add(bend("metric.jumbo", 90, 0, metric::jumboRadius));
         add(straight("metric.incline", metric::run, metric::rise));
@@ -683,7 +680,7 @@ std::set<Id> Graph::connected(std::vector<Id> seeds) const {
 
 Snap Graph::inspect(const Piece& part, const RailDef& def) const {
     Snap result{part.pose};
-    if (part.pose.pos.z < -seam || (floorStructure(part.key) && part.pose.pos.z > seam)) {
+    if (part.pose.pos.z < -seam || (groundOnly(part.key) && part.pose.pos.z > seam)) {
         return result;
     }
     const Node candidate(part, def);
@@ -752,7 +749,7 @@ std::optional<Port> Graph::aimedPort(Vec3 origin, Vec3 direction, double range, 
 Snap Graph::snap(const Piece& candidate, double radius) const {
     auto def = rails().find(candidate.key);
     if (def == rails().end() || !finiteVector(candidate.pose.pos) || !std::isfinite(candidate.pose.yaw) ||
-        (floorStructure(candidate.key) && std::abs(candidate.pose.pos.z) > seam)) {
+        (groundOnly(candidate.key) && std::abs(candidate.pose.pos.z) > seam)) {
         return {candidate.pose};
     }
     struct Option {
@@ -776,7 +773,7 @@ Snap Graph::snap(const Piece& candidate, double radius) const {
                     // nor may a tower sink or rise to match a different level.
                     const double dz = std::abs(socket.port.pos.z - target.z);
                     if (dz >= metric::rise - seam ||
-                        ((floorStructure(candidate.key) || floorStructure(node.piece.key)) && dz > seam)) {
+                        ((groundOnly(candidate.key) || groundOnly(node.piece.key)) && dz > seam)) {
                         continue;
                     }
                     const double distance = (socket.port.pos - target).length();
@@ -826,7 +823,11 @@ Sample Graph::sample(Cursor at) const {
         return {};
     }
     const Node& node = nodes.find(at.id)->second;
-    const Sample local = node.def->paths[at.path].sample(at.distance);
+    Sample local = node.def->paths[at.path].sample(at.distance);
+    if (floorRamp(node.piece.key)) {
+        local.pos.z = railTop * (rampScale(at.distance) - 1);
+        local.tangent = Vec3{1, 0, railTop * rampSlope(at.distance)}.unit();
+    }
     return {node.piece.pose.world(local.pos), local.tangent.rotated(node.piece.pose.yaw) * at.facing};
 }
 std::optional<Cursor> Graph::nearest(Vec3 point, double radius) const {

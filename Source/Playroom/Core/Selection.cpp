@@ -251,6 +251,10 @@ bool Sandbox::copySelection() {
     const bool train = vehiclesOnly(state, ids);
     for (Id id : ids) {
         const auto& o = state.objects.at(id);
+        if (fittedStation(o.key)) {
+            notice("Layout is full");
+            return false;
+        }
         if (o.vehicle() && !train && !ids.contains(o.at.id)) {
             notice("Select the track under each train too");
             return false;
@@ -357,7 +361,7 @@ void Sandbox::beginPaste() {
         // Loose vehicles and trestles keep their normal track and joint magnets.
         if (retrieve(root.key)) {
             ghost.object.speed = root.speed;
-            spin = root.vehicle() ? (root.at.facing < 0 ? 180 : 0) : root.pose.yaw;
+            spin = root.vehicle() && !root.onFloor() ? (root.at.facing < 0 ? 180 : 0) : root.pose.yaw;
             project();
         }
         return;
@@ -377,7 +381,7 @@ void Sandbox::beginGroup() {
     ghost.object = root;
     ghost.object.id = 0;
     if (root.vehicle()) {
-        spin = root.at.facing < 0 ? 180 : 0;
+        spin = root.onFloor() ? root.pose.yaw : (root.at.facing < 0 ? 180 : 0);
         project();
         return;
     }

@@ -30,9 +30,34 @@ inline constexpr double verticalScale = rise / railRise;
 inline constexpr double vehicleScale = .82; // leave clearance for the underside of the deck
 } // namespace metric
 
+// Save keys predate the mixed-size catalogue. Both finishes share every length.
+struct StraightSize {
+    const char* key;
+    double run;
+    const char* name;
+};
+inline constexpr StraightSize straightSizes[]{
+    {"metric.short", metric::module, "Short straight"},         {"half", halfRun, "Half straight"},
+    {"metric.standard", metric::straight, "Standard straight"}, {"short", shortRun, "Medium straight"},
+    {"metric.extra", metric::extra, "Long straight"},           {"long", longRun, "Extra-long straight"},
+};
+inline const StraightSize* straightSize(const std::string& profile) {
+    for (const auto& size : straightSizes) {
+        if (profile == size.key) {
+            return &size;
+        }
+    }
+    return nullptr;
+}
+
+inline bool isPlinth(const std::string& key) {
+    return key == "metric.plinth" || key == "metric.plinth.gray";
+}
+inline const char* plinthFor(const std::string& strut) {
+    return strut == "strut" || strut == "metric.strut" ? "metric.plinth.gray" : "metric.plinth";
+}
 inline bool isStrut(const std::string& key) {
-    return key == "strut" || key == "support" || key == "metric.strut" || key == "metric.support" ||
-           key == "metric.plinth";
+    return key == "strut" || key == "support" || key == "metric.strut" || key == "metric.support" || isPlinth(key);
 }
 inline bool alpineCurl(const std::string& key) {
     return key == "alpine.curl" || key == "alpine.end";
@@ -76,8 +101,28 @@ inline const char* cargoState(const std::string& key, bool loaded) {
 inline bool floorStructure(const std::string& key) {
     return isTower(key) || alpineCurl(key) || key == "alpine.hill" || mountainBase(key);
 }
+inline bool floorRamp(const std::string& key) {
+    return key == "ramp.floor" || key == "gray.ramp.floor";
+}
+inline bool groundOnly(const std::string& key) {
+    return floorStructure(key) || floorRamp(key);
+}
+// The puzzle socket stays flat. Ease the running surface down to the boards
+// over the rest of the mould. The graph measures this short run in plan.
+inline constexpr double floorRampRun = halfRun, floorRampSocket = 2.5;
+inline double rampFraction(double x) {
+    return std::clamp((x - floorRampSocket) / (floorRampRun - floorRampSocket), 0., 1.);
+}
+inline double rampScale(double x) {
+    const double t = rampFraction(x);
+    return 1 - t * t * (3 - 2 * t);
+}
+inline double rampSlope(double x) {
+    const double t = rampFraction(x);
+    return -6 * t * (1 - t) / (floorRampRun - floorRampSocket);
+}
 inline double levelHeight(const std::string& key) {
-    if (key == "metric.plinth") {
+    if (isPlinth(key)) {
         return metric::plinth;
     }
     return key.starts_with("metric.") || key.starts_with("alpine.") ? metric::rise : railRise;
@@ -91,9 +136,14 @@ std::string railFamily(const std::string& key);
 // Gray moulds use standard ports and routes, with their own catalogue and save keys.
 std::string railProfile(const std::string& key);
 inline constexpr double cityCrossingX = halfRun;
+inline bool fittedStation(const std::string& key) {
+    return key == "grand.station" || key == "metric.grand.station";
+}
+inline const char* stationHall(const std::string& key) {
+    return key.starts_with("metric.") ? "metric.grand.hall" : "grand.hall";
+}
 inline bool grandStation(const std::string& key) {
-    return key == "grand.station" || key == "grand.hall" || key == "metric.grand.station" ||
-           key == "metric.grand.hall";
+    return fittedStation(key) || key == "grand.hall" || key == "metric.grand.hall";
 }
 inline bool cityLandmark(const std::string& key) {
     return key == "city" || grandStation(key);
@@ -172,8 +222,7 @@ inline int switchSettings(const std::string& key) {
 inline constexpr const char* forkRoutes[]{"Straight", "Left", "Right"};
 inline bool hasRaisedVariant(const std::string& key) {
     const auto profile = railProfile(key);
-    return profile == "metric.short" || profile == "metric.standard" || profile == "metric.extra" ||
-           profile == "half" || profile == "short" || profile == "long" || plainCurve(profile);
+    return straightSize(profile) || plainCurve(profile);
 }
 inline bool isIncline(const std::string& key) {
     return mountainRamp(key) || key == "metric.incline" || key == "metric.left" || key == "metric.right" ||

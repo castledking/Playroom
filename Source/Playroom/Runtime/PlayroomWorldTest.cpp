@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -108,13 +109,44 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
         return Count;
     };
     TestEqual(TEXT("A single jade lamp is present"), FixtureCount(), 1);
+    const auto& Parts = Pawn->GetPlayroomFrame().parts;
+    const auto Lamp = std::find_if(Parts.begin(), Parts.end(), [](const auto& Part) {
+        return Part.model == "desk.lamp";
+    });
+    if (!TestTrue(TEXT("Table lamp is independently selectable"), Lamp != Parts.end()))
+    {
+        return false;
+    }
+    const auto LampId = Lamp->id;
+    const auto Bulb = Lamp->pose.world(play::Room::lampLight);
+    auto HasLightAt = [&](play::Vec3 Position) {
+        for (const auto* Light : TInlineComponentArray<UPointLightComponent*>(Pawn))
+        {
+            if (Light->IsRegistered() && Light->GetRelativeLocation().Equals(FVector(Position.x, Position.y, Position.z)))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    TestTrue(TEXT("Table lamp light over desktop"), HasLightAt(Bulb));
     if (TestTrue(TEXT("Store writing desk"), Pawn->ReturnToStorage(1)))
     {
         Pawn->Tick(1.f / 60);
-        TestEqual(TEXT("Storing the desk removes its lamp"), FixtureCount(), 0);
+        TestEqual(TEXT("Storing the desk leaves the lamp"), FixtureCount(), 1);
+        TestTrue(TEXT("Light settles with the lamp"), HasLightAt({Bulb.x, Bulb.y, play::Room::lampLight.z}));
+        Pawn->UndoEdit();
+        Pawn->Tick(1.f / 60);
+    }
+    if (TestTrue(TEXT("Store table lamp"), Pawn->ReturnToStorage(LampId)))
+    {
+        Pawn->Tick(1.f / 60);
+        TestEqual(TEXT("Storing the lamp removes its mesh"), FixtureCount(), 0);
+        TestFalse(TEXT("Storing the lamp removes its light"), HasLightAt(Bulb));
         Pawn->UndoEdit();
         Pawn->Tick(1.f / 60);
         TestEqual(TEXT("Undo restores the lamp once"), FixtureCount(), 1);
+        TestTrue(TEXT("Undo restores the lamp light"), HasLightAt(Bulb));
     }
     const int32 RoomInstances = InstanceCount();
     TestTrue(TEXT("Room geometry registered"), RoomInstances > 0);
@@ -122,7 +154,6 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
     {
         return false;
     }
-    const auto& Parts = Pawn->GetPlayroomFrame().parts;
     auto CheckQuickPiece = [&](const FKey& Key, const char* Model) {
         if (!Press(Key) || !Press(EKeys::LeftMouseButton))
         {
@@ -159,6 +190,31 @@ bool FPlayroomWorldTest::RunTest(const FString& Parameters)
                         !Parts.empty() && Parts.back().model == Model);
     };
     const auto Original = Pawn->GetPlayroomFrame().camera;
+    // Enter the cargo truck from the ordinary catalogue, drive it with
+    // Enhanced Input, then park and recover the build camera and layout.
+    for (const FKey& Key : {EKeys::Tab, EKeys::T, EKeys::R, EKeys::U, EKeys::C, EKeys::K, EKeys::Enter})
+    {
+        Press(Key);
+    }
+    Press(EKeys::LeftMouseButton);
+    Pawn->Tick(1.f / 60);
+    if (!TestTrue(TEXT("Truck placed directly on the floor"), Parts.back().model == "alpine.truck" &&
+                  FMath::Abs(Parts.back().pose.pos.z) < .001))
+    {
+        return false;
+    }
+    const auto Parked = Parts.back().pose.pos;
+    Press(EKeys::M);
+    Press(EKeys::W);
+    Pawn->Tick(.2f);
+    TestTrue(TEXT("Manual throttle moves the truck"), Parts.back().pose.pos.x > Parked.x + 1);
+    Press(EKeys::Escape);
+    Pawn->Tick(1.f / 60);
+    TestTrue(TEXT("Parking returns to the original camera"),
+             (Pawn->GetPlayroomFrame().camera.pos - Original.pos).length() < .01);
+    Pawn->UndoEdit();
+    Pawn->UndoEdit();
+    Pawn->Tick(1.f / 60);
     if (!Place(EKeys::Seven, "metric.tower"))
     {
         return false;

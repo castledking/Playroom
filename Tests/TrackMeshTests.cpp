@@ -308,7 +308,16 @@ int main() {
                     connector(mesh, port.pos, outward * -1, port.type != "capped", guarded);
                 }
                 for (const auto& path : def.paths) {
-                    if (path.to < 0) {
+                    if (floorRamp(key)) {
+                        double lip = 0;
+                        for (const auto& v : mesh.vertices) {
+                            EXPECT(v.position.z >= 0);
+                            if (close(v.position.x, floorRampRun)) {
+                                lip = std::max(lip, v.position.z);
+                            }
+                        }
+                        EXPECT(close(lip, .04 * railTop));
+                    } else if (path.to < 0) {
                         const Sample end = path.sample(path.length);
                         cap(mesh, end.pos + end.tangent * def.bufferLength, end.tangent);
                         connector(mesh, end.pos + end.tangent * def.bufferLength, end.tangent * -1, false, false);

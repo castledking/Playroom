@@ -32,6 +32,7 @@ struct Mould {
     double length;
     bool ownsStart, ownsEnd;
     bool flushStart = false;
+    bool tapered = false;
 
     // Fit even the shortest custom moulds without changing the logical port.
     double socketScale() const { return std::min(1., length * .45 / (tabDepth + jointRim)); }
@@ -69,7 +70,8 @@ struct Mould {
         const Corner profile[] = {{l, bottom},      {r, bottom},      {r, top - bevel},
                                   {r - bevel, top}, {l + bevel, top}, {l, top - bevel}};
         constexpr unsigned n = std::size(profile);
-        const int segments = path.length - (path.sample(path.length).pos - path.sample(0).pos).length() > .0001
+        const int segments = tapered ? std::max(1, int(std::ceil((to - from) / .55)))
+                             : path.length - (path.sample(path.length).pos - path.sample(0).pos).length() > .0001
                                  ? int(std::ceil((to - from) / 1.35))
                                  : 1;
         // Shade the running rails, rack, guardrails and their vertical edges.
@@ -382,7 +384,8 @@ TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
                     path.length + (path.to < 0 ? def.bufferLength : 0),
                     !through && def.key != "alpine.end" && (i == 0 || path.from != def.switchPort),
                     !through && path.to >= 0 && (i == 0 || path.to != def.switchPort),
-                    def.key == "alpine.end"};
+                    def.key == "alpine.end",
+                    floorRamp(def.key)};
         const bool selected = i == (tee ? routeAt(def, def.switchPort, branch) : branch);
         Finish finish = gray ? slate : high ? green : honey;
         if (def.switchPort >= 0) {
@@ -404,6 +407,16 @@ TrackMesh trackMesh(const RailDef& def, bool raised, int branch) {
         }
         if (ramp || (raised && hasRaisedVariant(def.key))) {
             mould.guard(ramp, finish);
+        }
+    }
+    if (floorRamp(def.key)) {
+        // Leave a 0.6 mm lip so the end faces stay closed. Transform normals
+        // with the same taper as the bed, runners and transverse ribs.
+        for (auto& v : mesh.vertices) {
+            const double scale = .04 + .96 * rampScale(v.position.x);
+            const double grade = .96 * v.position.z * rampSlope(v.position.x);
+            v.normal = Vec3{scale * v.normal.x - grade * v.normal.z, scale * v.normal.y, v.normal.z}.unit();
+            v.position.z *= scale;
         }
     }
     return mesh;

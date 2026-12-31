@@ -82,8 +82,6 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         state.objects.emplace(id, Object{id, seed.key, seed.pose});
     }
     const std::map<std::string, std::string> labels{
-        {"short", "Short straight  /  20 cm"},
-        {"long", "Long straight  /  40 cm"},
         {"curve", "Curve  /  45 degrees, R40"},
         {"curve.tight.90", "Tight curve  /  90 degrees, R20"},
         {"curve.90", "Quarter curve  /  90 degrees, R40"},
@@ -108,7 +106,6 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         {"grand.station", "Grand Central Station"},
         {"grand.hall", "Grand Central Station  /  Open base"},
         {"city", "City Center  /  Yellow tower crossing"},
-        {"half", "Half straight  /  10 cm"},
         {"tower", "Clock tower  /  Three-level bell tower"},
         {"bridge.red", "Red suspension bridge"},
         {"bridge.blue", "Blue suspension bridge"},
@@ -118,15 +115,13 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         {"hill.curve", "Tunnel hill  /  Curved"},
         {"incline.mountain", "Mountain incline"},
         {"mountain", "Mountain"},
-        {"metric.short", "Short straight  /  7.62 cm"},
-        {"metric.standard", "Standard straight  /  15.24 cm"},
-        {"metric.extra", "Extra-long straight  /  22.86 cm"},
         {"metric.curve", "Standard curve  /  90 degrees R15.24"},
         {"metric.jumbo", "Jumbo curve  /  90 degrees R22.86"},
         {"metric.incline", "Straight incline  /  38.1 cm run, 10.2 cm rise"},
         {"metric.left", "Curved incline left  /  10.2 cm rise"},
         {"metric.right", "Curved incline right  /  10.2 cm rise"},
         {"alpine.hill", "Mountain tunnel hill  /  Arch"},
+        {"ramp.floor", "Floor ramp  /  Ground entry and exit"},
         {"alpine.end", "Mountain curl  /  Switchable ramp"},
         {"alpine.curl", "Mountain curl  /  Open connector"},
         {"alpine.ridge", "Mountain ramp  /  Hill arch to summit"},
@@ -144,7 +139,9 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
         const auto profile = railProfile(key);
         std::string label = labels.count(profile) ? labels.at(profile)
                            : (room.railLabels.count(key) ? room.railLabels.at(key) : key);
-        if (key.starts_with("metric.") && !labels.count(key) && labels.count(mouldKey(key))) {
+        if (const auto* size = straightSize(profile)) {
+            label = size->name;
+        } else if (key.starts_with("metric.") && !labels.count(key) && labels.count(mouldKey(key))) {
             label = labels.at(mouldKey(key)) + "  /  10.2 cm";
         }
         if (profile != family) {
@@ -185,7 +182,10 @@ Sandbox::Sandbox(Room initial) : room(std::move(initial)), feet(room.spawn), ope
          withCargo(std::move(lodge), {20.5, -8.5, metric::verticalScale})});
     add({"support", "Elevated support", "structures", supportShapes()});
     add({"strut", "Strut  /  Two legs, 12 cm", "structures", strutShapes()});
-    add({"metric.plinth", "Mountain platform  /  5.4 cm strut base", "structures", mountainPlatform()});
+    add({"metric.plinth", "Mountain platform  /  5.4 cm elevated support base", "structures",
+         mountainPlatform(false)});
+    add({"metric.plinth.gray", "Gray mountain platform  /  5.4 cm strut base", "structures",
+         mountainPlatform(true)});
     add({"metric.strut", "Strut  /  Two legs, 10.2 cm", "structures",
          scaleHeight(strutShapes(), metric::verticalScale)});
     add({"metric.support", "Elevated support  /  10.2 cm", "structures",
@@ -256,10 +256,30 @@ const Shapes& Sandbox::shapes(const Object& o) const {
     }
     return catalogue.at(o.key).shapes;
 }
+bool Sandbox::greenRamp(const Object& ramp) const {
+    if (ramp.key != "ramp.floor") {
+        return false;
+    }
+    // Test the actual socket, including the placement ghost. This keeps the
+    // finish reversible after moving, storing or undoing either piece.
+    for (const auto& [id, other] : state.objects) {
+        if (other.stored || lifted(id) || !isIncline(other.key)) {
+            continue;
+        }
+        const auto& foot = rails().at(other.key).ports.front();
+        if (foot.type == "standard" && (other.pose.world(foot.pos) - ramp.pose.pos).length() <= .001 &&
+            std::abs(std::remainder(other.pose.yaw + foot.yaw - ramp.pose.yaw, 360.)) <= .001) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Part Sandbox::part(const Object& o) const {
     Part result{o.id, o.pose, &shapes(o)};
     if (o.rail()) {
         result.rail = &rails().at(o.key);
+        result.greenRamp = greenRamp(o);
         result.branch = o.branch;
     }
     result.model = o.branch ? o.key + ".branch" : o.key;
@@ -268,7 +288,9 @@ Part Sandbox::part(const Object& o) const {
     }
     if (o.vehicle()) {
         Object copy = o;
-        vehiclePose(copy, result.pitch, graph);
+        if (!o.onFloor()) {
+            vehiclePose(copy, result.pitch, graph);
+        }
         result.pose = copy.pose;
         result.roll = o.roll;
         result.moving = true;
@@ -404,7 +426,8 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
         return false;
     }
     // Check the complete candidate before changing the live graph, selection or
-    // undo history. Vehicles are anchored to tracks validated by the decoder.
+    // undo history. Rail-bound vehicles have already been checked by the decoder.
+    loaded->splitGrandStations();
     const Id firstNew = loaded->next;
     const auto moved = loaded->adaptToRoom(room);
     const bool raised = raiseLedgeItems(*loaded);
@@ -416,19 +439,37 @@ bool Sandbox::load(const std::vector<uint8_t>& bytes) {
         return isBridge(o.key) && o.pose.pos.z >= levelHeight(o.key) - .001 ? bridgeModels.at(o.key)[3]
                                                                             : shapes(o);
     };
-    // New furnishings are optional. Leave the phone in storage when the
-    // player already has something at its proposed spot on the ledge.
-    if (loaded->next > firstNew) {
-        auto& phone = loaded->objects.at(firstNew);
-        phone.stored =
-            !fitsRoom(phone) || std::any_of(loaded->objects.begin(), loaded->objects.end(), [&](const auto& pair) {
+    // Older desks included a lamp in their mesh. Even a stored lamp has a
+    // record after conversion, so only split the old desks once, after any
+    // room migration has moved them into their final positions.
+    if (catalogue.contains("desk.lamp") &&
+        std::none_of(loaded->objects.begin(), loaded->objects.end(),
+                     [](const auto& pair) { return pair.second.key == "desk.lamp"; })) {
+        for (const auto& [id, desk] : loaded->objects) {
+            if (id >= firstNew || loaded->next > 8192) {
+                break;
+            }
+            if (desk.key == "desk") {
+                const Id lamp = loaded->next++;
+                const Pose pose{desk.pose.world(Room::deskLamp), desk.pose.yaw};
+                loaded->objects.emplace(lamp, Object{lamp, "desk.lamp", pose, 0, desk.stored});
+            }
+        }
+    }
+    // New furnishings are optional. Keep them in storage if their proposed
+    // position has already been occupied in the saved room.
+    for (Id id = firstNew; id < loaded->next; ++id) {
+        auto& furnishing = loaded->objects.at(id);
+        furnishing.stored =
+            furnishing.stored || !fitsRoom(furnishing) ||
+            std::any_of(loaded->objects.begin(), loaded->objects.end(), [&](const auto& pair) {
                 const auto& item = pair.second;
-                return item.id != firstNew && !item.stored && !item.vehicle() &&
-                       overlapsSolid(item.pose, envelope(item), phone.pose, shapes(phone));
+                return item.id != id && !item.stored && !item.vehicle() &&
+                       overlapsSolid(item.pose, envelope(item), furnishing.pose, shapes(furnishing));
             });
     }
     for (const auto& [id, o] : loaded->objects) {
-        if (o.stored || o.vehicle()) {
+        if (o.stored || (o.vehicle() && !o.onFloor())) {
             continue;
         }
         if (!fitsRoom(o)) {
@@ -501,6 +542,9 @@ bool Sandbox::storeMany(const std::set<Id>& ids) {
         o.running = false;
         o.speedBias = o.roll = 0;
         o.stored = true;
+        if (fittedStation(o.key)) {
+            o.key = stationHall(o.key);
+        }
         o.parent = 0;
     }
     for (Id id : ids) {
@@ -611,6 +655,9 @@ bool Sandbox::operate(Id id) {
     if (o->carriage()) {
         return couple(id);
     }
+    if (o->onFloor()) {
+        return startDriving(id);
+    }
     if (auto* engine = engineFor(id)) {
         engine->running = !engine->running;
         engine->speedBias = 0;
@@ -624,7 +671,7 @@ bool Sandbox::operate(Id id) {
 
 bool Sandbox::couple(Id id) {
     Object* picked = active(id);
-    if (!picked || !picked->vehicle()) {
+    if (!picked || !picked->vehicle() || picked->onFloor()) {
         return false;
     }
     std::map<Id, Id> next;
@@ -648,7 +695,7 @@ bool Sandbox::couple(Id id) {
     Id match = 0, tail = 0;
     Cursor seat{};
     for (const auto& [k, motor] : state.objects) {
-        if (motor.stored || !motor.motor() || (picked->motor() && k != id)) {
+        if (motor.stored || !motor.motor() || motor.onFloor() || (picked->motor() && k != id)) {
             continue;
         }
         Id end = k;
@@ -665,7 +712,7 @@ bool Sandbox::couple(Id id) {
             if (v.stored || !v.motor()) {
                 continue;
             }
-            if (trainConflict(graph.sample(v.at), target, 14)) {
+            if (trainConflict(v.vehicleSample(graph), target, 14)) {
                 clear = false;
             }
         }
@@ -702,7 +749,7 @@ bool Sandbox::couple(Id id) {
         if (vid == match || v.stored || !v.vehicle()) {
             continue;
         }
-        if (trainConflict(graph.sample(v.at), target, 14)) {
+        if (trainConflict(v.vehicleSample(graph), target, 14)) {
             notice("No room behind this train");
             return false;
         }
@@ -803,7 +850,7 @@ void Sandbox::advanceTrains(double seconds, const std::vector<Object*>& rollingS
                 if (other->id == vehicle.id || engineFor(other->id) == &motor) {
                     continue;
                 }
-                const Sample there = graph.sample(other->at);
+                const Sample there = other->vehicleSample(graph);
                 if (trainConflict(there, move.after) &&
                     (there.pos - move.after.pos).length() < (there.pos - move.before.pos).length()) {
                     blocked = true;
@@ -842,15 +889,16 @@ Camera Sandbox::camera() const {
         return view;
     }
     const auto p = part(o);
-    if (watch == 2) {
+    if (watch == 2 || watch == driveCab) {
         // Keep the chase camera level. In the cab, follow half of the body
         // movement so the horizon banks gently on fast corners.
-        return {p.pose.world({5, 0, 10}), p.pose.yaw, p.pitch - 8, 92, p.roll * .5};
+        return {p.pose.world({5, 0, cargoTruck(o.key) ? 7. : 10.}), p.pose.yaw, p.pitch - 8, 92, p.roll * .5};
     }
     const Vec3 at = p.pose.pos + Vec3{0, 0, 5};
-    const Vec3 offset = Vec3{-53, 17, 36}.rotated(p.pose.yaw);
+    const Vec3 offset = (driving() ? Vec3{-33, 0, 23} : Vec3{-53, 17, 36}).rotated(p.pose.yaw);
     const Hit wall = trace(at, offset.unit(), selected, true);
-    return {at + offset.unit() * std::clamp(wall.distance - 2., 5., offset.length()), p.pose.yaw - 17.8, -33, 80};
+    return {at + offset.unit() * std::clamp(wall.distance - 2., 5., offset.length()),
+            p.pose.yaw - (driving() ? 0. : 17.8), driving() ? -26. : -33., 80};
 }
 
 void Sandbox::look(double yawDelta, double pitchDelta) {
@@ -872,7 +920,9 @@ void Sandbox::tick(double seconds, Motion motion) {
     }
     while (seconds > 0) {
         const double dt = std::min(seconds, 1. / 60.);
-        if (!watch) {
+        if (driving()) {
+            driveTruck(dt, motion);
+        } else if (!watch) {
             movePlayer(dt, motion);
         }
         animate(dt);
@@ -910,6 +960,7 @@ Frame Sandbox::frame(double aspect) const {
         Part piece{-2, o.pose, &shapes(o), placement.pitch, ghost.valid, true};
         if (o.rail()) {
             piece.rail = &rails().at(o.key);
+            piece.greenRamp = greenRamp(o);
             piece.branch = o.branch;
         }
         out.parts.push_back(piece);
@@ -921,7 +972,7 @@ Frame Sandbox::frame(double aspect) const {
     } else if (holding()) {
         if (ghost.platform) {
             Proposal foot;
-            foot.object = {0, "metric.plinth", *ghost.platform};
+            foot.object = {0, plinthFor(ghost.object.key), *ghost.platform};
             preview(foot);
         }
         preview(ghost);

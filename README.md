@@ -87,7 +87,7 @@ To use these toys in another layout, press **Tab** or open the corresponding tot
 
 | Tote | Search | What to try |
 | --- | --- | --- |
-| Structures | **Grand Central** | Right-click for **Detach lower tracks** or **Fit all 3 lower tracks**. Each released rail can be picked up or stored separately. Choose **Grand Central Hall** to start with all three bays empty. |
+| Structures | **Grand Central** | **Grand Central Hall** starts with three open bays. Lay rails by hand or right-click and choose **Fit all 3 lower tracks**. When you load an older two-track station, its lower rails become separate pieces. A layout with fewer than two free object slots keeps the original station intact. |
 | Structures | **City Center** | One line passes through the arch between the buildings. The other crosses the plaza. Trains go straight across in either direction. |
 | Track | **Gray** | Straights, bends, switches, crossings and stops fit the standard sockets. Gray beds stay gray at every height. Sand beds turn green one level up. |
 | Trains | **Express** | Place the locomotive and coaches separately. Press **K** to couple a nearby coach behind the train. |
@@ -132,10 +132,11 @@ The [track](Docs/Screenshots/HudTrack.png), [train](Docs/Screenshots/HudTrains.p
 | Select, interact, open context menu | Left-click, E, right-click |
 | Browse toys or stored objects | E on a tote, Tab for the catalogue, L for storage. Click a card or press its number to take that item |
 | Find a toy | Type to filter, Backspace to edit. Click a category or use square brackets. Esc, Tab or right-click closes the menu |
+| Filter by support height | In Tab, clear **Show 10.2cm supported objects** to hide those pieces and browse classic 12 cm alternatives. The setting applies across totes and storage for this session. |
 | Browse by keyboard | Arrows or wheel to highlight, Enter to take, Page Up / Down to change pages, Home / End to jump to the first or last item |
 | Pause, go back, cancel a held piece or leave train view | Esc |
 | Show controls | H or the pause menu |
-| Quick retrieval | 1 curve, 2 short, 3 long, 4 engine, 5 carriage |
+| Quick retrieval | 1 curve, 2 medium straight (20 cm), 3 extra-long straight (40 cm), 4 engine, 5 carriage |
 | Building shortcuts | 6 half straight, 7 clock tower, 8 strut, 9 red suspension bridge, 0 blue suspension bridge |
 | Pick up a bin, switch or vehicle | Right-click, select Pick up. E performs the primary action |
 | Place or cancel | Left-click or Enter to place. Right-click or Esc to cancel. Red means the position is invalid |
@@ -163,6 +164,12 @@ Use **+** and **−** to set the cruising speed. The HUD shows that setting when
 
 Cars stay upright at speeds up to 27 cm/s. Above that, each car leans toward the outside of its turn by up to 3.5°. Press **V** twice for the cab camera, which follows half the lean. Try 42 cm/s on a loop with an incline and watch the coach follow the engine into a bend.
 
+### Driving the cargo truck
+
+Place a **Cargo truck** on the floor or on a rail. Aim at it and press **M** or right-click and choose **Drive truck**. Use **W / S** to drive forward and reverse, **A / D** to steer on the floor, **Shift** for fine control and **Alt** to go faster. **V** switches between chase and cab views. **Esc** parks the truck and returns to your original camera.
+
+Search **floor ramp** in Tab. Snap the connector to a ground-level track or use **F** to build a line from the ramp. The sand ramp turns green at the foot of an incline. The gray ramp always stays gray. Approach the low end in either direction to line up with the rails. While driving, follow the track over another ramp to return to the floor. Press **T** on the rails to resume automatic travel. Uncouple any coaches with **K** before driving manually.
+
 ### Moving a train
 
 Aim at a single vehicle and press **E** to lift just that vehicle. For the whole train, **Ctrl+Shift+click** any car and press **E**. **Ctrl+click** adds or removes individual cars. The first car you clicked follows your aim. Point at another track, use **Q** or **R** to face the other way and click to put the cars down. Leave room for the cars on both sides of the one you grabbed.
@@ -181,18 +188,18 @@ Include the track under each vehicle when copying a train with other objects. Co
 
 Each open end has a rectangular tab and an empty slot. When two tracks snap together, the tabs keep their own colours and the outline marks the joint. When holding a strut, aim at a raised joint. Two arrows point to the seam and the HUD reads **Snapped · Joint**. Existing layouts get these markings automatically.
 
-The catalogue has **7.62, 15.24 and 22.86 cm** straights and **90°** curves with provisional **15.24 and 22.86 cm** radii. See [Mountain Set and track dimensions](Docs/MountainSet.md) for the measurement sources.
+In the Track tote, search for `straight` or `gray straight` to see each finish in length order. The six sizes are **Short** (7.62 cm), **Half** (10 cm), **Standard** (15.24 cm), **Medium** (20 cm), **Long** (22.86 cm) and **Extra-long** (40 cm). The 90° Standard and Jumbo curves have provisional **15.24 and 22.86 cm** radii. See [Mountain Set and track dimensions](Docs/MountainSet.md) for the measurement sources.
 
-The classic 45° and 90° curves have a **40 cm radius**. A long straight spans two shorts or four halves. These measurements work at any rotation.
+The classic 45° and 90° curves have a **40 cm radius**. One extra-long straight spans two mediums or four halves. These measurements work at any rotation.
 
 - Two 45° curves move the line 40 cm forward and 40 cm sideways. A curved incline covers the same ground and finishes 12 cm higher.
-- Four curves reverse direction with 80 cm between track centres. Two long straights span that distance. Eight curves close a circle.
+- Four curves reverse direction with 80 cm between track centres. Two extra-long straights span that distance. Eight curves close a circle.
 - A tight 90° curve matches the small forks at a 20 cm radius. Long 45° and 90° bends have a 60 cm radius. Use a long bend outside a standard bend for concentric tracks 20 cm apart.
 - **Parallel forks** divide one line into two parallel exits 20 cm apart, matching the outer bays at Grand Central. Search for `parallel` and pick the left or right version.
 - **T junction** has two 90° bends and a straight across the top. Aim at an approach and press **E** to change its points. Right-click to choose any approach or choose where **F** builds.
 - **3-way fork** combines both Y curves with a 40 cm straight. Search for `three way` or `gray three way`, or right-click an empty Y and choose **Swap for 3-way fork**. Press **E** to cycle straight, left and right. Right-click to set a route directly or to choose a different exit to extend with **F**.
 - **Y switch** branches 45° left or right. Press **E** to change sides. To convert a station junction, right-click the existing left or right switch and choose **Swap for Y switch**. Then right-click the adjoining 40 cm bridge and choose **Swap for switch**. The game tries both hands and both orientations, preferring the one that joins the most sockets. **Ctrl+Z** undoes each swap.
-- The straight route through a standard switch matches one long. Its branch follows one half straight and a 45° bend in the chosen direction.
+- The straight route through a standard switch matches one extra-long straight. Its branch follows one half straight and a 45° bend in the chosen direction.
 - Click the desired arm of either crossing, then press **F** to extend it. Right-click to choose a line when another piece hides the arm.
 
 Older layouts retain their original geometry. To repair one, open **Tab** and search for `legacy curve` or select an old curve and press **F** to repeat it. **1** always retrieves the new curve. All radii can share a layout, but swapping a single curve shifts its far socket. Saving writes format 3, so use a separate slot if you still play older builds.
@@ -204,7 +211,7 @@ Use the blue tote for structures or press **Tab** and type a few words in any or
 You can place as many copies of each toy as you like, including clock towers, mountains and inclines. The catalogue and totes always give you a fresh copy. Use **E** to move a particular piece, **Delete** to store it or **L** to restore it.
 
 - **Standard turnouts** have a 10 cm lead into the branch. The half straight on **6** adds that distance to the matching side of a loop.
-- **Clock tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate short straight there on load.
+- **Clock tower** stands on the floor with an empty arch. Press **7**, aim anywhere along a clear stretch of ground track and click. The arch follows the track, including curves and joints. You can also place the tower first and lay track underneath later. Moving or storing the tower leaves the lower line in place. An old save with an integrated floor track gains a separate 20 cm straight there on load.
 - **Middle crossing** has four sockets. The **top arch** adds two more sockets one level higher. Press **2** or **3**, aim at an open track end on the second storey and click. You can build the whole upper line with no struts. For a hidden exit, right-click the tower and choose either middle track or **Build from top arch**. Retrieve a track and press **F** to attach it.
 - **Straight inclines** climb 10.2 cm over 38.1 cm. Existing layouts keep their classic 12 cm pieces. Search for `curved left` or `curved right` for a climbing quarter turn. Aim at a raised joint and press **X** to preview the descent. Click to place it, then press **F** to keep descending. You can also use **Shift+F** with a fresh incline to connect its high end first. Struts targeting a joint over the phone ledge stack from the shelf. Raised straights and curves gain blue railings automatically.
 - **Struts** are optional. Press **8**, aim at a raised joint and click. Each strut has two legs with room for a lower train between them. **F** stacks another matching strut. Moving or removing one leaves the rails where they are.
@@ -213,7 +220,7 @@ You can place as many copies of each toy as you like, including clock towers, mo
 - **Mountain ramp** climbs directly from the 10.2 cm tunnel arch to the center of the 36 cm summit over a 61.72 cm run. Aim the ramp at the arch and click, or select the hill and press **F**. Press **F** again to fit the tall mountain.
 - **Building downhill** starts with the mountain selected. Press **Shift+F** to fit the ramp, then **F** for the hill and **F** again for the curl. The original curved **Mountain incline** still connects the floor to the same summit.
 - **Bare summits** accept a separate rail. With the mountain selected, press **F** for the green **Mountain end stop**. Hold a regular end stop or a through track and press **F** to fit it at the same joint. On an older mountain, right-click and choose **Detach summit track** to edit it separately.
-- **Mountain platform** appears automatically when you aim a strut at a 36 cm divider with the magnet on. Look for **Joint + platform**. Click once to place the 5.4 cm base and a 10.2 cm strut, then press **F** twice to finish the stack. An occupied base turns the preview red. The platform also appears separately in the structures tote.
+- **Mountain platforms** match the selected support. Aim a **Strut** at a 36 cm divider for a gray base or an **Elevated support** for a teal base. With the magnet on, look for **Joint + platform**. Click once to place the 5.4 cm base and a 10.2 cm support, then press **F** twice to finish the stack. An occupied base turns the preview red. Both platforms are also available in the structures tote.
 - **Mountain curl** stands on the floor. Press **E** to open or cap its lower connector. Use **F** three times to fit the tunnel hill, ramp and mountain. Right-click the stopped cargo truck and choose **Take cargo crate**. Click the mountain to send the crate down the chute. Take it from the bottom tray with **E** and click the truck to reload.
 
 ![A locomotive on the lower line between two struts carrying a suspension bridge](Docs/Screenshots/StackedBridge.png)
@@ -225,6 +232,8 @@ See the [track profile](Docs/Architecture.md#track-profile) for the bed width, r
 [Floor plan](Docs/Screenshots/SplitEntryPlan.png) · [Opposite corner](Docs/Screenshots/SplitEntryOpposite.png) · [Stair slope](Docs/Screenshots/SplitEntrySlope.png) · [Utility closet](Docs/Screenshots/SplitEntryCloset.png) · [Under the stairs](Docs/Screenshots/SplitEntryUnderStairs.png)
 
 [Clock and desk](Docs/Screenshots/SplitEntryDesk.png) · [Jade lamp](Docs/Screenshots/SplitEntryLamp.png) · [Futon and window](Docs/Screenshots/SplitEntryFuton.png) · [TV and ledge](Docs/Screenshots/SplitEntryLedge.png) · [Rotary phone](Docs/Screenshots/SplitEntryPhone.png)
+
+The **Jade table lamp** is a separate toy. Move it with **E**, store it with **Delete** or find another one in **Tab**. Its light follows it.
 
 Aim at the rotary phone and press **E** to pick it up. Aim at the top of the wooden ledge and left-click to put it down. The ledge lines up with the eleventh railway level (132 cm). Two struts on the wood reach the 156 cm crossing above the phone. The chair and tall lamp are available through **Tab**.
 

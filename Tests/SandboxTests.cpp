@@ -520,7 +520,7 @@ void testSummitStruts() {
     s.press("escape");
     REQUIRE(s.save() == original);
     s.press("8");
-    REQUIRE(s.place() && find(s, "metric.plinth") && find(s, "metric.strut"));
+    REQUIRE(s.place() && find(s, "metric.plinth.gray") && find(s, "metric.strut"));
     const auto first = s.save();
     s.undo();
     REQUIRE(s.save() == original);
@@ -536,6 +536,28 @@ void testSummitStruts() {
     REQUIRE(reloaded.load(s.save()) && reloaded.save() == s.save());
     REQUIRE(reloaded.network().links().size() == 1);
 
+    // The divider chooses the foot from the strut being placed. A manually
+    // placed foot chooses the same style in reverse when stacking with F.
+    std::set<unsigned> baseColors;
+    for (const auto& [plinth, strut] :
+         {std::pair{"metric.plinth", "metric.support"}, std::pair{"metric.plinth.gray", "metric.strut"}}) {
+        Sandbox matched;
+        setup(matched, mountainRise);
+        REQUIRE(matched.retrieve(strut) && matched.preview().platform);
+        const auto preview = matched.frame(1.6);
+        const auto* base = preview.parts[preview.parts.size() - 2].shapes;
+        baseColors.insert(base->front().color);
+        REQUIRE(matched.place() && find(matched, plinth) && find(matched, strut));
+        matched.undo();
+        REQUIRE(matched.retrieve(plinth) && !matched.preview().platform);
+        REQUIRE(matched.frame(1.6).parts.back().shapes == base);
+        REQUIRE(matched.place() && matched.extend() && matched.extend() && matched.extend());
+        REQUIRE(matched.layout().objects.size() == 6);
+        const auto& last = matched.layout().objects.rbegin()->second;
+        REQUIRE(last.key == strut && std::abs(last.pose.pos.z + levelHeight(last.key) - mountainRise) < .001);
+    }
+    REQUIRE(baseColors.size() == 2);
+
     Sandbox blocked;
     setup(blocked, mountainRise, true);
     REQUIRE(blocked.preview().platform && !blocked.preview().valid && !blocked.place());
@@ -544,7 +566,7 @@ void testSummitStruts() {
         Sandbox normal;
         setup(normal, z);
         REQUIRE(!normal.preview().platform && normal.place());
-        REQUIRE(!find(normal, "metric.plinth") && normal.layout().objects.size() == 3);
+        REQUIRE(!find(normal, "metric.plinth.gray") && normal.layout().objects.size() == 3);
     }
 }
 

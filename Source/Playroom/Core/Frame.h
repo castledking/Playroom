@@ -14,6 +14,7 @@ struct Part {
     int branch = 0;
     std::string model{}; // optional authored mesh with the same origin and scale
     double roll = 0; // degrees of body lean, positive toward the vehicle's right
+    bool greenRamp = false; // Ground-level entry matching its connected incline.
 };
 struct Camera {
     Vec3 pos;
@@ -39,7 +40,7 @@ struct Ink {
     TextAlign align = TextAlign::Left;
     const Item* icon = nullptr;
 };
-enum class UiAction { Choose, Close, Clear, Previous, Next, Category };
+enum class UiAction { Choose, Close, Clear, Previous, Next, Category, ToggleMetricSupports };
 struct HitRegion {
     double x, y, w, h;
     UiAction action;

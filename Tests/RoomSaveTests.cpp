@@ -69,6 +69,10 @@ void migrateDefaults() {
         EXPECT(phone.key == "phone");
         phone.id = 15;
         layout.objects.emplace(phone.id, phone);
+        auto lamp = furniture.objects.at(13);
+        EXPECT(lamp.key == "desk.lamp");
+        lamp.id = 16;
+        layout.objects.emplace(lamp.id, lamp);
         EXPECT(game.save() == save(layout));
         EXPECT(game.network().links().size() == 1);
         const auto migrated = game.save();
@@ -93,7 +97,8 @@ void migrateSplitEntry() {
     }
     EXPECT(after.open && after.objects.at(12).stored && after.objects.at(13).stored);
     EXPECT(after.get(14) && after.get(14)->key == "short");
-    EXPECT(after.get(15) && after.get(15)->key == "phone" && after.next == 16);
+    EXPECT(after.get(15) && after.get(15)->key == "phone");
+    EXPECT(after.get(16) && after.get(16)->key == "desk.lamp" && after.next == 17);
     EXPECT((after.get(15)->pose.pos - fresh.get(12)->pose.pos).length() < .001);
     const auto converted = game.save();
     EXPECT(game.load(converted) && game.save() == converted);
@@ -143,6 +148,26 @@ void preserveSplitEdits() {
     }
 }
 
+void splitDeskLamp() {
+    Sandbox game;
+    auto old = game.layout();
+    old.objects.erase(13); // The last room revision had the phone and desk with a built-in lamp.
+    old.objects.at(1).pose = {{350, 140, 0}, 27};
+    old.objects.emplace(13, Object{13, "short", {{180, 220, 0}, 0}});
+    old.objects.emplace(14, Object{14, "desk", {{240, 350, 0}, 90}, 0, true});
+    EXPECT(game.load(save(old)));
+    const auto& room = game.layout();
+    EXPECT(room.get(13) && room.get(13)->key == "short");
+    EXPECT(room.get(15) && room.get(15)->key == "desk.lamp");
+    EXPECT((room.get(15)->pose.pos - old.get(1)->pose.world(Room::deskLamp)).length() < .001);
+    EXPECT(room.get(15)->pose.yaw == old.get(1)->pose.yaw);
+    EXPECT(room.objects.at(16).key == "desk.lamp" && room.objects.at(16).stored);
+    EXPECT(game.store(15));
+    const auto stored = game.save();
+    EXPECT(game.load(stored) && game.save() == stored);
+    EXPECT(!room.get(15) && room.get(1));
+}
+
 void preserveEdits() {
     auto layout = rectangular();
     layout.objects.at(3).pose = {{345, 350, 0}, 84};
@@ -176,6 +201,7 @@ void raisePhoneLedge() {
     phone.pose = {middle, 5};
     const Vec3 foot = middle - Vec3{longRun / 2, 0, 0};
     // Upper tier has an earlier ID. The floor-built railway is already at the right height.
+    before.objects.erase(13); // Reproduce the old room with a strut at the new lamp ID.
     before.objects.emplace(13, Object{13, "strut", {foot + Vec3{0, 0, railRise}, 0}});
     before.objects.emplace(14, Object{14, "strut", {foot, 0}});
     const Vec3 deck{foot.x, foot.y, 13 * railRise};
@@ -243,6 +269,7 @@ int main() {
     migrateDefaults();
     migrateSplitEntry();
     preserveSplitEdits();
+    splitDeskLamp();
     preserveEdits();
     raisePhoneLedge();
     preserveDoorClearance();

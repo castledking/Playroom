@@ -65,7 +65,7 @@ The cargo truck and tall mountain each have loaded and empty states. Delivering 
 
 ### Supporting the 36 cm summit
 
-Three 10.2 cm struts reach 30.6 cm. The **Mountain platform** (`metric.plinth`) adds the missing 5.4 cm at floor level. For manual placement, put down the platform and press **F** three times.
+Three 10.2 cm struts reach 30.6 cm. Both mountain platforms add the missing 5.4 cm at floor level. For manual placement, put down the **Gray mountain platform** for gray struts or the teal **Mountain platform** for elevated supports. Press **F** three times to stack the matching pieces.
 
 With automatic height correction, snap a 10.2 cm strut to a track divider at 36 cm. One click places the platform and the first strut together. Press **F** twice to finish the stack at exactly 36 cm.
 

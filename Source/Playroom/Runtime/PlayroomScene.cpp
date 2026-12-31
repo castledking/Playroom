@@ -125,10 +125,10 @@ void UPlayroomScene::Present(const play::Frame& Frame)
             Lamp->SetRelativeLocation(Bulb);
             Lamp->SetVisibility(true);
         }
-        const bool bDesk = Part.model == "desk";
-        if (bEdited && !bPreview && (bDesk || Part.model == "floorlamp"))
+        const bool bTableLamp = Part.model == "desk.lamp";
+        if (bEdited && !bPreview && (bTableLamp || Part.model == "floorlamp"))
         {
-            const auto Local = bDesk ? play::Room::deskLight : play::Vec3{0, 0, 144};
+            const auto Local = bTableLamp ? play::Room::lampLight : play::Vec3{0, 0, 144};
             const FVector Bulb = Position(Part.pose.world(Local));
             if (!ReadingLamps.IsValidIndex(Lamps))
             {
@@ -136,9 +136,9 @@ void UPlayroomScene::Present(const play::Frame& Frame)
             }
             auto* Glow = ReadingLamps[Lamps++].Get();
             Glow->SetRelativeLocation(Bulb);
-            Glow->SetAttenuationRadius(bDesk ? 155.f : 215.f);
-            Glow->SetSourceRadius(bDesk ? 6.f : 22.f);
-            Glow->SetIntensity(bDesk ? 54.f : 520.f);
+            Glow->SetAttenuationRadius(bTableLamp ? 155.f : 215.f);
+            Glow->SetSourceRadius(bTableLamp ? 6.f : 22.f);
+            Glow->SetIntensity(bTableLamp ? 54.f : 520.f);
         }
         if (!OverrideIndices.IsEmpty() && !Part.model.empty())
         {
@@ -153,7 +153,7 @@ void UPlayroomScene::Present(const play::Frame& Frame)
         bool bTrackSurface = false;
         if (Part.rail && TrackFinish)
         {
-            const bool bRaised = Part.pose.pos.z >= play::metric::rise - .001;
+            const bool bRaised = Part.greenRamp || Part.pose.pos.z >= play::metric::rise - .001;
             const FString Name = FString::Printf(TEXT("%s:%d:%d"), UTF8_TO_TCHAR(Part.rail->key.c_str()),
                                                  int32(bRaised), Part.branch);
             uint32& Index = TrackIndices.FindOrAdd(Name, MAX_uint32);
@@ -179,7 +179,7 @@ void UPlayroomScene::Present(const play::Frame& Frame)
                 bTrackSurface = true;
             }
         }
-        const bool bJade = bDesk && !bPreview && LampFinish;
+        const bool bJade = bTableLamp && !bPreview && LampFinish;
         if (bJade && bEdited)
         {
             if (!DeskLamps.IsValidIndex(DeskCount))
@@ -195,11 +195,12 @@ void UPlayroomScene::Present(const play::Frame& Frame)
                 Fixture->RegisterComponent();
                 DeskLamps.Add(Fixture);
             }
-            DeskLamps[DeskCount++]->SetRelativeTransform(FTransform(Position(play::Room::deskLamp)) * Parent);
+            DeskLamps[DeskCount++]->SetRelativeTransform(Parent);
+            continue;
         }
         for (const auto& Block : *Part.shapes)
         {
-            if ((bJade && Block.lampProxy) || (bTrackSurface && Block.trackProxy))
+            if (bTrackSurface && Block.trackProxy)
             {
                 continue;
             }

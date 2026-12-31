@@ -49,6 +49,11 @@ struct Object {
     bool motor() const { return role == VehicleRole::Engine; }
     bool carriage() const { return role == VehicleRole::Carriage; }
     bool vehicle() const { return role != VehicleRole::None; }
+    // Only a cargo truck can park independently of the rail graph.
+    bool onFloor() const { return !at.id && cargoTruck(key); }
+    Sample vehicleSample(const Graph& network) const {
+        return onFloor() ? Sample{pose.pos, Vec3{1, 0, 0}.rotated(pose.yaw)} : network.sample(at);
+    }
     bool rail() const { return rails().count(key) != 0; }
     bool strut() const { return isStrut(key); }
     bool bin() const { return key.starts_with("bin."); }
@@ -67,6 +72,7 @@ struct Layout {
         return it == objects.end() || it->second.stored ? nullptr : &it->second;
     }
     Graph network(const std::set<Id>& exclude = {}) const;
+    void splitGrandStations();
     std::vector<Id> adaptToRoom(const Room& room);
 };
 
@@ -136,7 +142,7 @@ class Sandbox {
     bool takeCargo(Id id);
     bool togglePoints(Id id, int entry);
     bool releaseSummit(Id id);
-    bool releasePlatforms(Id id, bool fitAll);
+    bool fitPlatforms(Id id);
     bool swapTurnout(Id id);
     bool couple(Id id);
     void undo(bool redo = false);
@@ -176,6 +182,12 @@ class Sandbox {
     Id selected = 0, lastTrack = 0;
     int buildPath = 0; // build selection only, independent of switch and train state
     int watch = 0, saveSlot = 1;
+    static constexpr int driveChase = 3, driveCab = 4;
+    bool driving() const { return watch == driveChase || watch == driveCab; }
+    double driveSpeed = 0;
+    bool startDriving(Id id);
+    void driveTruck(double seconds, Motion motion);
+    bool truckClear(const Object& truck) const;
     bool sessionOnly = false;
     Proposal ghost;
     std::string heldStrut; // Restore the chosen mould when the pointer leaves a divider.
@@ -214,6 +226,7 @@ class Sandbox {
     Vec3 nudge;
     bool magnet = true, flipped = false;
     Panel panel = Panel::None;
+    bool showMetricSupports = true;
     std::string filter, group, toast;
     double toastTime = 0;
     int row = 0;
@@ -228,6 +241,7 @@ class Sandbox {
     const Object* summitAt(Vec3 crest) const;
     const Shapes& shapes(const Object& object) const;
     Part part(const Object& object) const;
+    bool greenRamp(const Object& object) const;
     void checkpoint();
     void rebuild(Id newTrack = 0);
     void refreshStruts(Id newTrack = 0);

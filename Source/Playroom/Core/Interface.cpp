@@ -60,6 +60,9 @@ std::string actionName(const Object& o) {
     if (o.bin()) {
         return "Browse toys";
     }
+    if (o.onFloor()) {
+        return "Drive truck";
+    }
     if (o.motor()) {
         return o.running ? "Stop motor" : "Start motor";
     }
@@ -91,12 +94,22 @@ void Sandbox::refreshOptions() {
     options.clear();
     if (panel == Panel::Catalogue) {
         auto included = [&](const Item& item) {
+            // Flat track shares both elevations, even when its length uses metric modules.
+            const auto& key = item.key;
+            if (!showMetricSupports && levelHeight(key) == metric::rise &&
+                (isStrut(key) || isBridge(key) || isTower(key) || isIncline(key) || tunnelHill(key) ||
+                 grandStation(key) || key == "alpine.hill")) {
+                return false;
+            }
             if (filter.empty()) {
                 return true;
             }
             const auto caption = describe(item);
-            return matches(item.label + " " + item.key + " " + item.category + " " + caption.name + " " +
-                           caption.detail, filter);
+            // The original "short" and "long" keys now have different display names.
+            const auto alias = straightSize(railProfile(key)) ? "" : key;
+            return matches(item.label + " " + alias + " " + item.category + " " + caption.name + " " +
+                               caption.detail,
+                           filter);
         };
         if (group == "library") {
             for (auto& [id, o] : state.objects) {
@@ -112,14 +125,14 @@ void Sandbox::refreshOptions() {
             const bool legacy = std::any_of(state.objects.begin(), state.objects.end(), [](const auto& pair) {
                 return railFamily(pair.second.key) != pair.second.key;
             });
-            const bool classic = classicHeights();
+            const bool classic = !showMetricSupports || classicHeights();
             for (const auto& [key, item] : catalogue) {
                 // Internal states and retired moulds stay loadable in saved rooms.
                 if (key == "mountain" || key == "mountain.base" || key == "mountain.tray" ||
                     key == "mountain.loaded" || key == "mountain.stop" || key == "alpine.summit" ||
                     alpineLodge(key) || key == "alpine.approach" || key == "alpine.extension" ||
                     key == "alpine.empty" || key == "alpine.curl" || key == "alpine.crate" ||
-                    key == "alpine.ramp" || key == "mountain.ramp") {
+                    key == "alpine.ramp" || key == "mountain.ramp" || fittedStation(key)) {
                     continue;
                 }
                 if (!classic && !mountainRamp(key) && levelHeight(key) == railRise &&
@@ -141,25 +154,41 @@ void Sandbox::refreshOptions() {
         std::stable_sort(options.begin(), options.end(),
                          [](const Option& a, const Option& b) { return a.label < b.label; });
         // Keep the familiar nine-piece starter tray together in either finish.
-        if (group == "track" || std::all_of(options.begin(), options.end(),
-                                            [](const Option& item) { return grayTrack(item.action); })) {
+        if (group == "track" || filter == "gray") {
             std::stable_partition(options.begin(), options.end(), [](const Option& item) {
                 const auto profile = railProfile(item.action);
                 return profile == "half" || profile == "short" || profile == "long" || profile == "curve" ||
                        profile == "left" || profile == "right" || profile == "crossing" ||
                        profile == "crossing.compact" || profile == "stop";
             });
-            std::stable_partition(options.begin(), options.end(),
-                                  [](const Option& item) { return !grayTrack(item.action); });
+            if (group == "track") {
+                std::stable_partition(options.begin(), options.end(),
+                                      [](const Option& item) { return !grayTrack(item.action); });
+            }
         }
         if (!filter.empty()) {
+            // Show all six matching lengths before junctions with a straight route.
+            if (filter.find("straight") != std::string::npos) {
+                std::stable_sort(options.begin(), options.end(), [](const Option& a, const Option& b) {
+                    const auto* first = straightSize(railProfile(a.action));
+                    const auto* second = straightSize(railProfile(b.action));
+                    if (!first || !second) {
+                        return first && !second;
+                    }
+                    if (grayTrack(a.action) != grayTrack(b.action)) {
+                        return !grayTrack(a.action);
+                    }
+                    return first->run < second->run;
+                });
+            }
             // Prefer words in the display name to incidental category matches.
             std::stable_partition(options.begin(), options.end(),
                                   [&](const Option& item) { return matches(item.label, filter); });
             std::stable_partition(options.begin(), options.end(),
                                   [&](const Option& item) { return lower(item.label).starts_with(filter); });
-            std::stable_partition(options.begin(), options.end(),
-                                  [&](const Option& item) { return item.action == filter; });
+            std::stable_partition(options.begin(), options.end(), [&](const Option& item) {
+                return item.action == filter && !straightSize(railProfile(item.action));
+            });
         }
     } else if (panel == Panel::Context) {
         if (!marked.empty()) {
@@ -184,7 +213,10 @@ void Sandbox::refreshOptions() {
             if (o->key == "alpine.truck") {
                 options.push_back({"Take cargo crate", "cargo"});
             }
-            if (o->motor()) {
+            if (cargoTruck(o->key) && !o->onFloor()) {
+                options.push_back({"Drive truck", "drive"});
+            }
+            if (o->motor() && !o->onFloor()) {
                 options.push_back({"Reverse direction", "x"});
                 options.push_back({"Couple or release last car", "k"});
                 options.push_back({"Ride along", "v"});
@@ -216,13 +248,13 @@ void Sandbox::refreshOptions() {
                 options.push_back({"Build from lower track", "path", 0});
                 options.push_back({"Build from upper track", "path", 1});
             } else if (grandStation(o->key)) {
-                if (mouldKey(o->key) == "grand.station") {
+                if (fittedStation(o->key)) {
                     options.push_back({"Build from platform 1", "path", 0});
                     options.push_back({"Build from platform 2", "path", 1});
-                    options.push_back({"Detach lower tracks", "detach"});
+                } else {
+                    options.push_back({"Fit all 3 lower tracks", "fit"});
                 }
-                options.push_back({"Fit all 3 lower tracks", "fit"});
-                options.push_back({"Build from upper track", "path", mouldKey(o->key) == "grand.station" ? 2 : 0});
+                options.push_back({"Build from upper track", "path", fittedStation(o->key) ? 2 : 0});
             } else if (o->key == "city") {
                 options.push_back({"Build through the arch", "path", 0});
                 options.push_back({"Build across the plaza", "path", 1});
@@ -276,14 +308,16 @@ void Sandbox::choose(int index) {
         } else {
             operate(selected);
         }
+    } else if (choice.action == "drive") {
+        startDriving(selected);
     } else if (choice.action == "cargo") {
         takeCargo(selected);
     } else if (choice.action == "points") {
         togglePoints(selected, choice.id);
     } else if (choice.action == "route" && o && isThreeWay(o->key)) {
         setPoints(*active(selected), choice.id);
-    } else if (choice.action == "fit" || choice.action == "detach") {
-        releasePlatforms(selected, choice.action == "fit");
+    } else if (choice.action == "fit") {
+        fitPlatforms(selected);
     } else if (choice.action == "swap") {
         swapTurnout(selected);
     } else if (choice.action == "move" && o) {
@@ -354,6 +388,11 @@ void Sandbox::pointer(double x, double y, double aspect, bool click) {
         case UiAction::Previous: page(-1); break;
         case UiAction::Next: page(1); break;
         case UiAction::Category: category(region.index); break;
+        case UiAction::ToggleMetricSupports:
+            showMetricSupports = !showMetricSupports;
+            row = 0;
+            refreshOptions();
+            break;
         }
         return;
     }
@@ -412,6 +451,23 @@ void Sandbox::panelInput(const std::string& key) {
 void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     if (panel != Panel::None) {
         panelInput(key);
+        return;
+    }
+    if (driving()) {
+        if (key == "escape" || key == "m") {
+            watch = 0;
+            ++edits;
+            notice("Truck parked     /     M  drive again");
+        } else if (key == "v") {
+            watch = watch == driveChase ? driveCab : driveChase;
+        } else if (key == "t") {
+            if (const auto* truck = state.get(selected); truck && !truck->onFloor()) {
+                watch = 1;
+                operate(selected);
+            } else {
+                notice("Drive onto a floor ramp first");
+            }
+        }
         return;
     }
     if (key == "escape") {
@@ -532,7 +588,7 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
             magnet = !magnet;
         }
         if (key == "q" || key == "r") {
-            const double turn = ghost.object.vehicle() ? 180. : (shift ? 1. : 15.);
+            const double turn = ghost.object.vehicle() && !ghost.object.onFloor() ? 180. : (shift ? 1. : 15.);
             spin = std::remainder(spin + (key == "q" ? -turn : turn), 360.);
         }
         if (key == "wheelup" || key == "wheeldown") {
@@ -643,6 +699,16 @@ void Sandbox::press(const std::string& key, bool ctrl, bool shift) {
     Object* motor = watch ? engineFor(selected) : engineFor(aim);
     if (!motor) {
         motor = engineFor(selected);
+    }
+    if (motor && key == "m" && cargoTruck(motor->key)) {
+        startDriving(motor->id);
+        return;
+    }
+    if (motor && motor->onFloor()) {
+        if (key == "t") {
+            notice("M  drive     /     Automatic travel needs a track");
+        }
+        return;
     }
     const bool wheelSpeed = (watch || (aim && engineFor(aim))) && (key == "wheelup" || key == "wheeldown");
     if (!motor || (!wheelSpeed && key != "t" && key != "x" && key != "plus" && key != "minus" && key != "v")) {

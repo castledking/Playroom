@@ -20,6 +20,50 @@ Graph Layout::network(const std::set<Id>& exclude) const {
     return g;
 }
 
+// Called after the original graph, links and live cursors have passed validation.
+// Routes 0 and 1 move to loose straights. The upper route keeps the station ID.
+void Layout::splitGrandStations() {
+    std::map<Id, std::array<Id, 3>> routes;
+    Id freeId = 1;
+    for (auto& [id, station] : objects) {
+        if (!fittedStation(station.key)) {
+            continue;
+        }
+        if (!station.stored) {
+            // Keep a working bundle if there is no room for both rails. A sparse
+            // layout may still have spare IDs even when the highest ID is in use.
+            if (objects.size() + 2 > maxObjects) {
+                continue;
+            }
+            const auto& def = rails().at(station.key);
+            auto& tracks = routes[id];
+            tracks[2] = id;
+            for (int i : {0, 1}) {
+                while (objects.contains(freeId)) {
+                    ++freeId;
+                }
+                const Vec3 start = def.ports[def.paths[i].from].pos;
+                const Pose pose{station.pose.world(start), station.pose.yaw};
+                objects.emplace(freeId, Object{freeId, "long", pose});
+                tracks[i] = freeId++;
+                next = std::max(next, freeId);
+            }
+        }
+        station.key = stationHall(station.key);
+    }
+    if (routes.empty()) {
+        return;
+    }
+    for (auto& [id, car] : objects) {
+        if (!car.stored && car.vehicle()) {
+            if (const auto it = routes.find(car.at.id); it != routes.end()) {
+                car.at.id = it->second[car.at.path];
+                car.at.path = 0;
+            }
+        }
+    }
+}
+
 std::vector<Id> Layout::adaptToRoom(const Room& room) {
     // Saves have no room identifier. The original eleven item keys and
     // tote positions distinguish the shipped rooms from arbitrary layouts.
@@ -297,7 +341,7 @@ std::optional<Layout> decodeLayout(const std::vector<uint8_t>& bytes,
             return {};
         }
         o.role = item->second.role;
-        if (floorStructure(o.key) && !o.stored) {
+        if (groundOnly(o.key) && !o.stored) {
             if (o.pose.pos.z < -.001 || (format != 1 && o.pose.pos.z > .001)) {
                 return {};
             }
@@ -335,7 +379,11 @@ std::optional<Layout> decodeLayout(const std::vector<uint8_t>& bytes,
     }
     std::set<Id> coupled;
     for (const auto& [id, o] : result.objects) {
-        if (o.vehicle() && !o.stored && !graph.valid(o.at)) {
+        if (o.onFloor() && !o.stored) {
+            if (o.pose.pos.z != 0 || o.running || o.parent || o.at.path || o.at.distance != 0) {
+                return {};
+            }
+        } else if (o.vehicle() && !o.stored && !graph.valid(o.at)) {
             return {};
         }
         if (!o.parent) {
@@ -351,7 +399,7 @@ std::optional<Layout> decodeLayout(const std::vector<uint8_t>& bytes,
                 return {};
             }
         }
-        if (!p->motor()) {
+        if (!p->motor() || p->onFloor()) {
             return {};
         }
     }

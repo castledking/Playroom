@@ -194,13 +194,13 @@ struct Batch {
     ~Batch() { glDeleteBuffers(1, &buffer); }
 };
 using Primitives = std::array<Batch, 3>;
-void appendLamp(Primitives& group, Batch& shades, Pose desk) {
-    const auto basis = orientation(desk.yaw, 0);
-    const Vec3 center = desk.world(Room::deskLamp);
+void appendLamp(Primitives& group, Batch& shades, Pose lamp) {
+    const auto basis = orientation(lamp.yaw, 0);
+    const Vec3 center = lamp.pos;
     shades.items.push_back({center, basis.x, basis.y, basis.z, Vec3{1, 1, 1}, 0});
     constexpr unsigned bronze = 0x634530, brass = 0xb28445, bulb = 0xffdd92;
     auto solid = [&](Form form, double x, double z, Vec3 radius, unsigned color, bool horizontal = false) {
-        const auto axis = horizontal ? orientation(desk.yaw, 90) : basis;
+        const auto axis = horizontal ? orientation(lamp.yaw, 90) : basis;
         group[int(form)].items.push_back({center + basis.apply({x, 0, z}), axis.x * radius.x, axis.y * radius.y,
                                           axis.z * radius.z, rgb(color), color == bulb ? -2.f : 0.f});
     };
@@ -227,7 +227,7 @@ void appendLamp(Primitives& group, Batch& shades, Pose desk) {
 void appendShapes(Primitives& group, const Part& part, const Basis& base, bool hasSurface) {
     const Basis body = part.roll ? orientation(part.pose.yaw, part.pitch, part.roll) : base;
     for (const auto& s : *part.shapes) {
-        if ((hasSurface && s.trackProxy) || (s.lampProxy && part.model == "desk")) {
+        if (hasSurface && s.trackProxy) {
             continue;
         }
         const Basis& parent = s.chassis ? base : body;
@@ -315,7 +315,7 @@ struct Group {
         const Basis parent = orientation(part.pose.yaw, part.pitch);
         bool hasSurface = false;
         if (part.rail) {
-            const bool raised = part.pose.pos.z >= metric::rise - .001;
+            const bool raised = part.greenRamp || part.pose.pos.z >= metric::rise - .001;
             auto [it, inserted] = cache.try_emplace(std::make_tuple(part.rail->key, raised, part.branch));
             auto& surface = it->second;
             if (inserted) {
@@ -501,7 +501,8 @@ struct Renderer::Impl {
     Group stationary, moving, ghost;
     unsigned revision = ~0u;
     bool valid = true;
-    Vec3 deskLight;
+    std::vector<Vec3> lampLights;
+    std::array<GLint, 8> lampLocations;
     FontCache text;
     std::map<std::string, GLuint> icons;
     GLuint scene = program(shaders::scene, shaders::lighting);
@@ -527,6 +528,10 @@ struct Renderer::Impl {
         light("mainLight", room.mainLight());
         light("wingLight", room.wingLight());
         light("closetLight", room.closetLight());
+        for (size_t i = 0; i < lampLocations.size(); ++i) {
+            const std::string name = "lampLights[" + std::to_string(i) + "]";
+            lampLocations[i] = glGetUniformLocation(scene, name.c_str());
+        }
         for (int i = 0; i < 3; ++i) {
             meshes[i].init(mesh(Form(i)));
         }
@@ -600,7 +605,7 @@ struct Renderer::Impl {
         if (dirty) {
             stationary.clear();
             shades.items.clear();
-            deskLight = {0, 0, -10000};
+            lampLights.clear();
         }
         for (const auto& part : frame.parts) {
             if (part.id == -2) {
@@ -609,11 +614,12 @@ struct Renderer::Impl {
             } else if (part.moving || part.id < 0) {
                 moving.append(part, trackCache);
             } else if (dirty) {
-                if (part.model == "desk") {
-                    deskLight = part.pose.world(Room::deskLight);
+                if (part.model == "desk.lamp") {
+                    lampLights.push_back(part.pose.world(Room::lampLight));
                     appendLamp(stationary.primitives, shades, part.pose);
+                } else {
+                    stationary.append(part, trackCache);
                 }
-                stationary.append(part, trackCache);
             }
         }
         if (dirty) {
@@ -664,7 +670,19 @@ struct Renderer::Impl {
         const Point columns[] = {view.x, view.y, view.z};
         const float focal = 1. / std::tan(rad(camera.fov * .5));
         glUniformMatrix3fv(glGetUniformLocation(scene, "view"), 1, false, &columns[0].x);
-        glUniform3f(glGetUniformLocation(scene, "deskLight"), deskLight.x, deskLight.y, deskLight.z);
+        // Every lamp has a glowing shade. Limit per-pixel light spill to
+        // the closest fixtures to keep large WebGL layouts interactive.
+        const auto count = std::min(lampLights.size(), lampLocations.size());
+        if (lampLights.size() > count) {
+            std::partial_sort(
+                lampLights.begin(), lampLights.begin() + count, lampLights.end(),
+                [&](Vec3 a, Vec3 b) { return (a - camera.pos).length() < (b - camera.pos).length(); });
+        }
+        glUniform1i(glGetUniformLocation(scene, "lampCount"), static_cast<GLint>(count));
+        for (size_t i = 0; i < count; ++i) {
+            const Vec3 bulb = lampLights[i];
+            glUniform3f(lampLocations[i], bulb.x, bulb.y, bulb.z);
+        }
         glUniform3f(glGetUniformLocation(scene, "eye"), camera.pos.x, camera.pos.y, camera.pos.z);
         glUniform2f(glGetUniformLocation(scene, "focal"), focal, focal * w / h);
         auto shape = glGetUniformLocation(scene, "shape");

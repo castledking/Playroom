@@ -7,13 +7,16 @@ using namespace example;
 int main(int argc, char** argv) {
     Builder b;
     b.layout = Sandbox().layout();
-    const Id station = b.addRail("grand.station", {{300, 310}, 0});
+    const Pose hall{{300, 310}, 0};
+    const Id station = b.addRail("grand.hall", hall);
+    const Id expressLine = b.addRail("long", {hall.world({0, -halfRun}), hall.yaw});
+    const Id platformLine = b.addRail("long", {hall.world({0, halfRun}), hall.yaw});
     const Id city = b.addRail("city", {{380, 300}, 0});
     auto port = [&](Id id, int index) { return socketOf(b.piece(id), index); };
     auto turn = [&](Socket start) { return b.chain(b.chain(start, "gray.curve"), "gray.curve"); };
 
     // The outer circuit goes through the city arch and platform 1.
-    b.chain(port(station, 1), "gray.long");
+    b.chain(port(expressLine, 1), "gray.long");
     Socket next = turn(b.chain(port(city, 1), "gray.long"));
     next = turn(b.chain(b.chain(next, "gray.long"), "gray.long"));
     for (int i = 0; i < 4; ++i) {
@@ -29,7 +32,7 @@ int main(int argc, char** argv) {
 
     // Short, independently extendable sidings at the second platform and plaza.
     for (int i : {2, 3}) {
-        b.chain(b.chain(port(station, i), "short"), "stop", 0);
+        b.chain(b.chain(port(platformLine, i - 2), "short"), "stop", 0);
         b.chain(port(city, i), "gray.stop", 0);
     }
 
@@ -41,7 +44,7 @@ int main(int argc, char** argv) {
         trestle(end);
         return end;
     };
-    next = high(port(station, 4), "long");
+    next = high(port(station, 0), "long");
     next = high(high(next, "curve"), "curve");
     next = b.chain(next, "bridge.blue");
     next = high(high(next, "curve"), "curve");
@@ -80,7 +83,7 @@ int main(int argc, char** argv) {
         return engine;
     };
     const auto express = train({b.named.at("approach"), 0, 33, -1}, 27, {"express", "coach", "coach"});
-    const auto local = train({station, 2, 26, 1}, 20, {"engine", "car"});
+    const auto local = train({station, 0, 26, 1}, 20, {"engine", "car"});
     const auto payload = encodeLayout(b.layout, graph);
     Sandbox check;
     require(check.load(payload) && check.save() == payload, "City Express round trip");
@@ -91,9 +94,9 @@ int main(int argc, char** argv) {
         const auto& sky = check.layout().objects.at(local);
         require(ground.running && sky.running, "a train stopped");
         if (i > 300) {
-            platform |= ground.at.id == station && ground.at.path == 0;
+            platform |= ground.at.id == expressLine;
             portal |= ground.at.id == city && ground.at.path == 0;
-            overpass |= sky.at.id == station && sky.at.path == 2;
+            overpass |= sky.at.id == station && sky.at.path == 0;
         }
     }
     require(platform && portal && overpass, "both trains must make repeated visits");

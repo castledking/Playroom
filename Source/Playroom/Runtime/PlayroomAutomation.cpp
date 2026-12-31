@@ -114,7 +114,7 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("Preserve the complete layout of ") + Name,
                  Session.load(Current) && Session.save() == Current);
         const bool Highlands = Name != TEXT("StationLoop") && !bCity;
-        int32 Tower = 0;
+        int32 Tower = 0, Station = 0;
         TArray<int32> Running;
         for (const auto& [Id, Item] : Session.layout().objects)
         {
@@ -125,6 +125,10 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
             if (!Item.stored && Item.key == "tower")
             {
                 Tower = Id;
+            }
+            if (!Item.stored && Item.key == "grand.hall")
+            {
+                Station = Id;
             }
         }
         TestEqual(TEXT("Running engines in ") + Name, Running.Num(), Highlands || bCity ? 2 : 1);
@@ -153,8 +157,13 @@ bool FPlayroomExamplesTest::RunTest(const FString& Parameters)
                 {
                     const auto& Rail = Session.layout().objects.at(Engine->at.id);
                     bPortal |= Rail.key == "city" && Engine->at.path == 0;
-                    Under |= Rail.key == "grand.station" && Engine->at.path == 0;
-                    Across |= Rail.key == "grand.station" && Engine->at.path == 2;
+                    if (const auto* Hall = Session.layout().get(Station))
+                    {
+                        const auto Local = Hall->pose.local(Session.network().sample(Engine->at).pos);
+                        Under |= Rail.key == "long" && FMath::Abs(Local.z) < .001 &&
+                                 FMath::Abs(Local.y + play::halfRun) < .001 && Local.x > 0 && Local.x < play::longRun;
+                        Across |= Engine->at.id == Station && Engine->at.path == 0;
+                    }
                 }
                 else if (const auto* Arch = Session.layout().get(Tower))
                 {
